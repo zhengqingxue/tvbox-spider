@@ -1,6 +1,6 @@
 // @name 影猫仓库
 // @author
-// @description 刮削：支持，弹幕：支持，嗅探：支持，并发：安全
+// @description 刮削：支持，弹幕：支持，嗅探：支持，并发：安全，需要嗅探，搞不明白。
 // @description 03 + 开心 + 真狼 (并发解析)
 // @dependencies axios, crypto, cheerio, http, https
 // @version 1.0.0

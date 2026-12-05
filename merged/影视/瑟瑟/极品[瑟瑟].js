@@ -1,5 +1,5 @@
 // @name 采集站模板-自动解析视频type生成分类
-// @version 1.0.0
+// @version 1.0.1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/极品[瑟瑟].js
 /**
  * OmniBox 采集站直接爬虫脚本
@@ -13,7 +13,7 @@ const OmniBox = require("omnibox_sdk");
 
 // ==================== 配置区域 ====================
 // 采集站 API 地址（优先使用环境变量，如果没有则使用默认值）
-const SITE_API = process.env.SITE_API || "const SITE_API = process.env.SITE_API || "https://jipinvip1.com/api.php/provide/vod";
+const SITE_API = process.env.SITE_API || "https://jipinvip1.com/api.php/provide/vod";
 
 // 弹幕 API 地址（优先使用环境变量，如果没有则使用默认值）
 // 如果为空，则不启用弹幕功能

@@ -1,6 +1,6 @@
 // @name 泰剧网
 // @author 梦
-// @description 页面解析：分类/详情/播放已接入；播放页直接解析 playUrls 多线路 m3u8
+// @description 页面解析：分类/详情/播放已接入；播放页直接解析 playUrls 多线路 m3u8，网址公告正式关闭。
 // @dependencies cheerio
 // @version 1.0.0
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/泰剧网[影视].js

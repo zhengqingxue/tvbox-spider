@@ -2,14 +2,14 @@
 // @author 梦
 // @description 影视站：https://xiaoheimi.cc/ ，支持首页、分类、详情、搜索与播放（直链提取）
 // @dependencies cheerio
-// @version 1.0.0
+// @version 1.0.1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/小黑米[影视].js
 
 const OmniBox = require("omnibox_sdk");
 const runner = require("spider_runner");
 const cheerio = require("cheerio");
 
-const BASE_URL = (process.env.XIAOHEIMI_HOST || "https://xiaoheimi.cc").replace(/\/$/, "");
+const BASE_URL = (process.env.XIAOHEIMI_HOST || "https://ibaotv.com/").replace(/\/$/, "");
 const UA = process.env.XIAOHEIMI_UA || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
 const HOME_CACHE_TTL = Number(process.env.XIAOHEIMI_HOME_CACHE_TTL || 900);
 const CATEGORY_CACHE_TTL = Number(process.env.XIAOHEIMI_CATEGORY_CACHE_TTL || 900);
@@ -18,12 +18,11 @@ const SEARCH_CACHE_TTL = Number(process.env.XIAOHEIMI_SEARCH_CACHE_TTL || 600);
 const PLAY_CACHE_TTL = Number(process.env.XIAOHEIMI_PLAY_CACHE_TTL || 1800);
 
 const CLASS_LIST = [
-  { type_id: "7", type_name: "电影" },
-  { type_id: "6", type_name: "电视剧" },
-  { type_id: "5", type_name: "动漫" },
+  { type_id: "1", type_name: "电影" },
+  { type_id: "2", type_name: "电视剧" },
+  { type_id: "4", type_name: "动漫" },
   { type_id: "3", type_name: "综艺" },
   { type_id: "21", type_name: "纪录片" },
-  { type_id: "64", type_name: "短剧" },
 ];
 
 const FILTERS = Object.fromEntries(

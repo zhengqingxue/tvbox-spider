@@ -1,6 +1,6 @@
 // @name 荐片APP
 // @author
-// @description 刮削：支持，弹幕：支持，播放记录：支持，嗅探：支持
+// @description 刮削：支持，弹幕：支持，播放记录：支持，嗅探：支持；线路多但是部分线路会播放失效
 // @version 1.0.0
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/荐片[影视].js
 /**
