@@ -1,5 +1,7 @@
 ﻿// @name 豆豆资源
-// @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/豆豆资源[瑟瑟].py
+// @version 1.0.1
+// @indexs 0
+// @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/%E5%BD%B1%E8%A7%86/%E7%91%9F%E7%91%9F/%E8%B1%86%E8%B1%86%E8%B5%84%E6%BA%90%5B%E7%91%9F%E7%91%9F%5D.js
 /**
  * OmniBox 采集站直接爬虫脚本
  *

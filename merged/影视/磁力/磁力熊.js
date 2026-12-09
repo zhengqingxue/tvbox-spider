@@ -2,7 +2,8 @@
 // @author 梦
 // @description 磁力资源站：支持首页、分类、详情、搜索与磁力/电驴/种子线路整理
 // @dependencies cheerio
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/磁力/磁力熊.js
 
 const OmniBox = require("omnibox_sdk");

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # @name AV3698
-# @version 1.0.2
+# @version 1.0.3
+# @indexs 0
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/AV3698[瑟瑟].py
 
 import re

@@ -3,7 +3,8 @@
 // @description 刮削：支持，弹幕：支持，嗅探：支持，并发：安全，需要嗅探，搞不明白。
 // @description 03 + 开心 + 真狼 (并发解析)
 // @dependencies axios, crypto, cheerio, http, https
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/影猫仓库[影视].js
 
 const axios = require("axios");

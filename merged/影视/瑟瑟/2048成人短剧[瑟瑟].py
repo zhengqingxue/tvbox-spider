@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 # @name 🦋 2048成人短剧
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/2048成人短剧[瑟瑟].py
+<<<<<<< HEAD
+# @version 1.0.1
+# @indexs 0
+=======
 # @version 1.0.2
 # @fix 2026-11-30: 封面图 CDN（*.ymkizv84.work）对图片前 100 字节做了 XOR 加密（站点前端用 header-xor-image-v1 在浏览器里解密），OmniBox 拿到加密字节无法解码、封面破图。已实测 resource.2oeuwvpc.work 同路径返回未加密原图，封面域名统一改写到该域名。另按 OmniBox 模板补上 home 的 list，并删掉未使用的 format_play_url（引用了未定义的 API_M3U8_PROXY）。
+>>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7
 
 import json
 import uuid

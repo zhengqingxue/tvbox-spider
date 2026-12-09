@@ -1,6 +1,7 @@
 // @name 听友FM
 // @author OmniBox助手
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/听书/听友FM[听].js
 // @dependencies axios,cheerio,@noble/ciphers
 // notes:

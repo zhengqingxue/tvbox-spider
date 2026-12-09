@@ -2,7 +2,8 @@
 // @author 梦
 // @description 影视站：https://dsystv.com ，支持首页、分类、详情、搜索与播放；播放质量差，线路失效
 // @dependencies cheerio
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/袋鼠影视[影视].js
 
 const OmniBox = require("omnibox_sdk");

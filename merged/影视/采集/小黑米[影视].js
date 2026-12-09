@@ -3,6 +3,10 @@
 // @description 影视站：https://xiaoheimi.cc/ ，支持首页、分类、详情、搜索与播放（直链提取）
 // @dependencies cheerio
 // @version 1.0.1
+<<<<<<< HEAD
+// @indexs 1
+=======
+>>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/小黑米[影视].js
 
 const OmniBox = require("omnibox_sdk");

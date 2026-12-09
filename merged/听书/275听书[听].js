@@ -1,7 +1,8 @@
 // @name 275听书
 // @author
 // @description 275听书网有声小说源
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/听书/275听书[听].js
 
 /**

@@ -2,7 +2,8 @@
 // @author
 // @description 弹幕：支持
 // @dependencies axios, crypto
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/综合/哔哩大全[综合].js
 
 /**

@@ -1,5 +1,6 @@
 // @name 星星短剧 ᵈᶻ[短]
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @push 0
 // @dependencies axios
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/短剧/星星短剧[短剧].js

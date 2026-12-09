@@ -1,5 +1,6 @@
 // @name HDmoli
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/HDmoli[影视].js
 // @dependencies cheerio
 // @description 三线路，但是感觉质量不好

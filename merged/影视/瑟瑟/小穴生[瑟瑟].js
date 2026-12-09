@@ -1,5 +1,9 @@
 // @name 小穴生
 // @version 1.0.1
+<<<<<<< HEAD
+// @indexs 0
+=======
+>>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/小穴生[瑟瑟].js
 // @dependencies spider_runner,axios,cheerio
 const OmniBox = require("omnibox_sdk");

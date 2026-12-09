@@ -1,5 +1,6 @@
 // @name 芸芸音乐[听]
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @author Silent1566
 // @origin repo.tvshare.cn/api/files/download/[REDACTED]
 // @push 0

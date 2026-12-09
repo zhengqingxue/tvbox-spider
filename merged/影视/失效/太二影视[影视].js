@@ -1,6 +1,12 @@
 // @name 太二影视
+<<<<<<< HEAD:影视/采集/太二影视[影视].js
+// @description 太二追剧页面解析，支持首页、分类、搜索、详情、多线路播放和嗅探兜底
+// @version 1.0.1
+// @indexs 1
+=======
 // @description 太二追剧页面解析，支持首页、分类、搜索、详情、多线路播放和嗅探兜底，差，播放的解析地址会错误，后期尝试ai修复
 // @version 1.0.0
+>>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7:影视/失效/太二影视[影视].js
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/太二影视[影视].js
 
 const OmniBox = require("omnibox_sdk");

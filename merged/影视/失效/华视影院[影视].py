@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
 # @name 华视影院
 # @author 梦
+<<<<<<< HEAD:影视/采集/华视影院[影视].py
+# @description 影视站：https://huavod.com ，Python版；首页返回站点推荐卡片，搜索需验证码校验，支持详情与播放解析
+# @version 1.0.1
+# @indexs 1
+=======
 # @description 影视站：https://huavod.com ，Python版；首页返回站点推荐卡片，搜索需验证码校验，支持详情与播放解析，
 # @version 1.0.0
+>>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7:影视/失效/华视影院[影视].py
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/华视影院[影视].py
 
 import json

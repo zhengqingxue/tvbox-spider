@@ -2,7 +2,8 @@
 # @name AAZ音乐网
 # @author 梦
 # @description 音乐站：https://www.aaz.cx/ ，支持榜单首页、搜索、歌曲详情与在线试听
-# @version 1.0.0
+# @version 1.0.1
+# @indexs 1
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/音乐/AAZ音乐网[听].py
 # @dependencies requests,lxml
 

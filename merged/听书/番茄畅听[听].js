@@ -2,7 +2,8 @@
 // @author
 // @description
 // @dependencies crypto-js
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/听书/番茄畅听[听].js
 
 

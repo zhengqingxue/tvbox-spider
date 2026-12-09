@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # @name 丝袜乐土
-# @version 1.0.0
+# @version 1.0.1
+# @indexs 0
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/丝袜乐土[瑟瑟].py
 # 官网: https://d1drd.swwlt78.cfd/
 

@@ -1,7 +1,8 @@
 // @name 光鸭·臻影社
 // @author 梦
 // @description 网盘资源站：https://www.guangya.net ，支持首页、分类、搜索、详情、分类筛选排序、评论解锁与每日自动签到；Cookie 支持环境变量配置；可选使用光鸭云盘授权播放
-// @version 1.0.0
+// @version 1.0.1
+// @indexs 1
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/网盘/光鸭·臻影社[网盘].js
 // @dependencies axios,cheerio
 
