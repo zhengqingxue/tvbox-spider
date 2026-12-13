@@ -1,18 +1,18 @@
-﻿// @name Emby-模板二
+// @name Emby-模板二
 // @author
 // @description 直连 Emby 接口，TVBox T4 结构输出（刮削：不支持，弹幕：不支持，嗅探：不支持）
-// @dependencies axios
-// @version 1.0.1
-// @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/Emby/%E6%A8%A1%E6%9D%BF%E4%BA%8C.js
-// @indexs 1
+// @dependencies: axios
+// @version 1.0.0
+// @downloadURL https://gh-proxy.org/https://github.com/Silent1566/OmniBox-Spider/raw/refs/heads/main/Emby/模板二.js
+
 /**
  * ============================================================================
- * Emby[浼榏 - TVBox T4 鎺ュ彛鏍煎紡鑴氭湰
+ * Emby[优] - TVBox T4 接口格式脚本
  * ============================================================================
- * 璇存槑锛?
- * 1. 灏嗘湰鍦?Emby 瑙勫垯鑴氭湰鏀归€犱负 OmniBox 鏍囧噯 5 鏂规硶杈撳嚭锛坔ome/category/search/detail/play锛夈€?
- * 2. 缁撴瀯涓庢敞閲婇鏍煎弬鑰冦€屼袱涓狟T銆嶈剼鏈紝渚夸簬缁熶竴缁存姢銆?
- * 3. 閰嶇疆寤鸿閫氳繃鐜鍙橀噺浼犲叆锛屾垨閫氳繃 params.extend 杩涜瑕嗙洊銆?
+ * 说明：
+ * 1. 将本地 Emby 规则脚本改造为 OmniBox 标准 5 方法输出（home/category/search/detail/play）。
+ * 2. 结构与注释风格参考「两个BT」脚本，便于统一维护。
+ * 3. 配置建议通过环境变量传入，或通过 params.extend 进行覆盖。
  */
 
 const axios = require("axios");
@@ -20,7 +20,7 @@ const http = require("http");
 const https = require("https");
 const OmniBox = require("omnibox_sdk");
 
-// ==================== 閰嶇疆鍖哄煙 ====================
+// ==================== 配置区域 ====================
 const DEFAULT_CONFIG = {
   host: process.env.EMBY_HOST || "",
   userId: process.env.EMBY_USER_ID || "",
@@ -76,7 +76,7 @@ const axiosInstance = axios.create({
   validateStatus: (status) => status >= 200,
 });
 
-// ==================== 鏃ュ織宸ュ叿 ====================
+// ==================== 日志工具 ====================
 const logInfo = (message, data = null) => {
   const output = data ? `${message}: ${JSON.stringify(data)}` : message;
   OmniBox.log("info", `[Emby-DEBUG] ${output}`);
@@ -86,7 +86,7 @@ const logError = (message, error) => {
   OmniBox.log("error", `[Emby-DEBUG] ${message}: ${error?.message || error}`);
 };
 
-// ==================== 鍩虹宸ュ叿 ====================
+// ==================== 基础工具 ====================
 function normalizeHost(host) {
   const raw = String(host || "").trim();
   if (!raw) return "";
@@ -110,7 +110,7 @@ function parseExtendParams(extend) {
     try {
       return JSON.parse(text);
     } catch (error) {
-      logError("extend 鍙傛暟瑙ｆ瀽澶辫触", error);
+      logError("extend 参数解析失败", error);
       return {};
     }
   }
@@ -172,14 +172,14 @@ async function requestJson(url, options = {}, config) {
       },
     });
     const cost = Date.now() - start;
-    logInfo(`璇锋眰瀹屾垚 ${url}`, { status: res.status, cost });
+    logInfo(`请求完成 ${url}`, { status: res.status, cost });
     if (res.status >= 400) {
       throw new Error(`HTTP ${res.status}`);
     }
     return res.data;
   } catch (error) {
     const cost = Date.now() - start;
-    logError(`璇锋眰澶辫触 ${url} cost=${cost}ms`, error);
+    logError(`请求失败 ${url} cost=${cost}ms`, error);
     throw error;
   }
 }
@@ -220,14 +220,14 @@ async function resolveFirstEpisodeId(config, seriesId) {
   return first?.Id ? String(first.Id) : "";
 }
 
-// ==================== 鎺ュ彛瀹炵幇 ====================
+// ==================== 接口实现 ====================
 
 async function home(params = {}) {
   const config = resolveConfig(params);
-  logInfo("杩涘叆棣栭〉", { host: config.host });
+  logInfo("进入首页", { host: config.host });
 
   if (!config.host || !config.userId || !config.token) {
-    logError("缂哄皯蹇呰閰嶇疆", new Error("璇烽厤缃?EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
+    logError("缺少必要配置", new Error("请配置 EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
     return { class: [], list: [] };
   }
 
@@ -236,7 +236,7 @@ async function home(params = {}) {
     const classJson = await requestJson(classesUrl, {}, config);
 
     const classList = (classJson?.Items || [])
-      .filter((it) => !String(it.Name || "").includes("鎾斁鍒楄〃") && !String(it.Name || "").includes("鐩告満"))
+      .filter((it) => !String(it.Name || "").includes("播放列表") && !String(it.Name || "").includes("相机"))
       .map((it) => ({ type_id: String(it.Id), type_name: it.Name }));
 
     const listUrl = `${config.host}/emby/Users/${config.userId}/Items?` +
@@ -250,7 +250,7 @@ async function home(params = {}) {
       list: extractList(config, listJson),
     };
   } catch (e) {
-    logError("棣栭〉璇锋眰澶辫触", e);
+    logError("首页请求失败", e);
     return { class: [], list: [] };
   }
 }
@@ -261,10 +261,10 @@ async function category(params = {}) {
   const pg = Math.max(1, toInt(params.page, 1));
   const startIndex = (pg - 1) * config.pageSize;
 
-  logInfo("璇锋眰鍒嗙被", { categoryId, page: pg });
+  logInfo("请求分类", { categoryId, page: pg });
 
   if (!config.host || !config.userId || !config.token) {
-    logError("缂哄皯蹇呰閰嶇疆", new Error("璇烽厤缃?EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
+    logError("缺少必要配置", new Error("请配置 EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
     return { list: [], page: pg, pagecount: 0 };
   }
 
@@ -285,7 +285,7 @@ async function category(params = {}) {
       pagecount: list.length >= config.pageSize ? pg + 1 : pg,
     };
   } catch (e) {
-    logError("鍒嗙被璇锋眰澶辫触", e);
+    logError("分类请求失败", e);
     return { list: [], page: pg, pagecount: 0 };
   }
 }
@@ -296,10 +296,10 @@ async function search(params = {}) {
   const pg = Math.max(1, toInt(params.page, 1));
   const startIndex = (pg - 1) * config.pageSize;
 
-  logInfo("鎼滅储", { keyword: wd, page: pg });
+  logInfo("搜索", { keyword: wd, page: pg });
 
   if (!config.host || !config.userId || !config.token) {
-    logError("缂哄皯蹇呰閰嶇疆", new Error("璇烽厤缃?EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
+    logError("缺少必要配置", new Error("请配置 EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
     return { list: [], page: pg, pagecount: 0 };
   }
 
@@ -319,7 +319,7 @@ async function search(params = {}) {
       pagecount: list.length >= config.pageSize ? pg + 1 : pg,
     };
   } catch (e) {
-    logError("鎼滅储澶辫触", e);
+    logError("搜索失败", e);
     return { list: [], page: pg, pagecount: 0 };
   }
 }
@@ -327,10 +327,10 @@ async function search(params = {}) {
 async function detail(params = {}) {
   const config = resolveConfig(params);
   const videoId = params.videoId || "";
-  logInfo("璇锋眰璇︽儏", { videoId });
+  logInfo("请求详情", { videoId });
 
   if (!config.host || !config.userId || !config.token) {
-    logError("缂哄皯蹇呰閰嶇疆", new Error("璇烽厤缃?EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
+    logError("缺少必要配置", new Error("请配置 EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
     return { list: [] };
   }
 
@@ -363,14 +363,14 @@ async function detail(params = {}) {
     if (info?.RunTimeTicks) {
       const mins = Math.floor(info.RunTimeTicks / 600000000);
       const hours = Math.floor(mins / 60);
-      duration = hours > 0 ? `${hours}灏忔椂${mins}鍒嗛挓` : `${mins}鍒嗛挓`;
+      duration = hours > 0 ? `${hours}小时${mins}分钟` : `${mins}分钟`;
     }
 
     const vod = {
       vod_id: String(videoId),
       vod_name: info?.Name || "",
       vod_pic: getImageUrl(config, info?.Id, info?.ImageTags?.Primary),
-      vod_remarks: `璇勫垎锛?{info?.CommunityRating || "N/A"}`,
+      vod_remarks: `评分：${info?.CommunityRating || "N/A"}`,
       vod_content: info?.Overview || "",
       vod_year: info?.ProductionYear ? String(info.ProductionYear) : "",
       vod_director: director,
@@ -395,14 +395,14 @@ async function detail(params = {}) {
           `Fields=Overview,PrimaryImageAspectRatio&Limit=1000`;
         const episodeData = await requestJson(episodesUrl, {}, config);
         const episodes = (episodeData?.Items || []).map((item) => {
-          const episodeNum = item.IndexNumber ? `绗?{item.IndexNumber}闆哷 : "鏈煡闆嗘暟";
+          const episodeNum = item.IndexNumber ? `第${item.IndexNumber}集` : "未知集数";
           const fullName = item.Name ? `${episodeNum} ${item.Name}` : episodeNum;
           const playId = `${item.Id}|||${encodeMeta({ type: "item", name: fullName })}`;
           return { name: fullName, playId };
         });
 
         if (episodes.length > 0) {
-          playSources.push({ name: season.Name || "榛樿绾胯矾", episodes });
+          playSources.push({ name: season.Name || "默认线路", episodes });
         }
       }
     } else if (["Folder", "BoxSet", "CollectionFolder"].includes(info?.Type)) {
@@ -411,23 +411,23 @@ async function detail(params = {}) {
         `Fields=${BASE_FIELDS},Overview&SortBy=SortName&SortOrder=Ascending&Limit=200`;
       const childrenData = await requestJson(childrenUrl, {}, config);
       const episodes = (childrenData?.Items || []).map((item) => {
-        const label = item.Type === "Series" ? `${item.Name} [绯诲垪]` : item.Name;
+        const label = item.Type === "Series" ? `${item.Name} [系列]` : item.Name;
         const playId = `${item.Id}|||${encodeMeta({ type: item.Type === "Series" ? "series" : "item", name: label })}`;
         return { name: label, playId };
       });
       if (episodes.length > 0) {
-        playSources.push({ name: "璧勬簮鍒楄〃", episodes });
+        playSources.push({ name: "资源列表", episodes });
       }
     } else {
-      const playId = `${videoId}|||${encodeMeta({ type: "item", name: info?.Name || "鎾斁" })}`;
-      playSources.push({ name: "EMBY", episodes: [{ name: info?.Name || "鎾斁", playId }] });
+      const playId = `${videoId}|||${encodeMeta({ type: "item", name: info?.Name || "播放" })}`;
+      playSources.push({ name: "EMBY", episodes: [{ name: info?.Name || "播放", playId }] });
     }
 
     vod.vod_play_sources = playSources;
 
     return { list: [vod] };
   } catch (e) {
-    logError("璇︽儏鑾峰彇澶辫触", e);
+    logError("详情获取失败", e);
     return { list: [] };
   }
 }
@@ -435,10 +435,10 @@ async function detail(params = {}) {
 async function play(params = {}) {
   const config = resolveConfig(params);
   const rawPlayId = params.playId || "";
-  logInfo("鍑嗗鎾斁", { playId: rawPlayId });
+  logInfo("准备播放", { playId: rawPlayId });
 
   if (!config.host || !config.userId || !config.token) {
-    logError("缂哄皯蹇呰閰嶇疆", new Error("璇烽厤缃?EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
+    logError("缺少必要配置", new Error("请配置 EMBY_HOST/EMBY_USER_ID/EMBY_TOKEN"));
     return { urls: [], parse: 1 };
   }
 
@@ -455,7 +455,7 @@ async function play(params = {}) {
     if (meta?.type === "series") {
       const firstEpisodeId = await resolveFirstEpisodeId(config, itemId);
       if (!firstEpisodeId) {
-        throw new Error("鏈壘鍒板彲鎾斁鐨勫墽闆?);
+        throw new Error("未找到可播放的剧集");
       }
       itemId = firstEpisodeId;
     }
@@ -468,7 +468,7 @@ async function play(params = {}) {
         parse: 1,
         url: `${config.host}/emby/Items/${itemId}/PlaybackInfo`,
         header: getHeaders(config, { "Content-Type": "application/json" }),
-        msg: "娌℃湁鍙敤鐨勫獟浣撴簮",
+        msg: "没有可用的媒体源",
       };
     }
 
@@ -477,12 +477,12 @@ async function play(params = {}) {
       `api_key=${config.token}&PlaySessionId=${playbackInfo.PlaySessionId || ""}`;
 
     return {
-      urls: [{ name: meta?.name || "榛樿绾胯矾", url: playUrl }],
+      urls: [{ name: meta?.name || "默认线路", url: playUrl }],
       parse: 0,
       header: getHeaders(config),
     };
   } catch (e) {
-    logError("瑙ｆ瀽鎾斁鍦板潃澶辫触", e);
+    logError("解析播放地址失败", e);
     return { urls: [], parse: 1 };
   }
 }
@@ -491,5 +491,3 @@ module.exports = { home, category, search, detail, play };
 
 const runner = require("spider_runner");
 runner.run(module.exports);
-
-

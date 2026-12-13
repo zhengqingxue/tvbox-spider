@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 # @name 桃花坞
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/桃花坞[瑟瑟].py
-# @version 1.0.2
-# @indexs 0
+# @version 1.0.3
 # @dependencies urllib.request,urllib.parse,json,re
 # @description 桃花坞(thw1034.lol) OmniBox 爬虫源：首页 / 分类 / 详情 / 搜索 / 播放。MacCMS 结构，封面明文直连。
 

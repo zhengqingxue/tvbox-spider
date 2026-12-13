@@ -1,6 +1,5 @@
 // @name 🎬金鹰点播
-// @version 1.0.1
-// @indexs 1
+// @version 1.0.2
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集站/omnibox2-js-upload-main/Omnibox2-js/金鹰点播.js
 /**
  * OmniBox 采集站直接爬虫脚本

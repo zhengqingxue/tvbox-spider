@@ -2,8 +2,7 @@
 // @author 梦
 // @description  影视站：支持首页、分类、详情、搜索与播放；播放质量优秀。
 // @dependencies cheerio
-// @version 1.0.1
-// @indexs 1
+// @version 1.0.2
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/韩小圈[影视].js
 
 const OmniBox = require("omnibox_sdk");

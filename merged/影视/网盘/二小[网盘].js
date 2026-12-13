@@ -1,10 +1,9 @@
-// @name 蜡笔
+// @name 二小
 // @author
-// @description 刮削：支持，弹幕：支持，播放记录：支持
-// @dependencies axios, cheerio
-// @version 1.0.1
-// @indexs 1
-// @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/网盘/蜡笔[网盘].js
+// @description 刮削：支持，弹幕：支持，嗅探：支持
+// @dependencies: axios, cheerio
+// @version 1.2.6
+// @downloadURL https://gh-proxy.org/https://github.com/Silent1566/OmniBox-Spider/raw/refs/heads/main/影视/网盘/二小.js
 
 // 引入 OmniBox SDK
 const OmniBox = require("omnibox_sdk");
@@ -33,7 +32,7 @@ function splitConfigList(value) {
 }
 
 // 网站地址(可以通过环境变量配置,支持多个域名用逗号/分号分割)
-const WEB_SITE_CONFIG = process.env.WEB_SITE_LABI || "http://feimo.fun;http://www.xiaocgege.shop;http://xiaocgege.shop;";
+const WEB_SITE_CONFIG = process.env.WEB_SITE_ERXIAO || "https://www.2xiaopan.top;https://www.erixaopan.fun;https://2xiaopan.top;https://www.wexwp.cc;";
 const WEB_SITES = splitConfigList(WEB_SITE_CONFIG);
 // 读取环境变量:支持多个网盘类型,用逗号/分号分割
 const DRIVE_TYPE_CONFIG = splitConfigList(process.env.DRIVE_TYPE_CONFIG || "quark;uc");
@@ -1416,10 +1415,6 @@ async function play(params, context) {
     const metadataPromise = (async () => {
       const result = {
         danmakuList: [],
-        scrapeTitle: "",
-        scrapePic: "",
-        episodeNumber: null,
-        episodeName: params.episodeName || playMeta.e || "",
       };
 
       if (!videoId) return result;
@@ -1437,17 +1432,6 @@ async function play(params, context) {
         }
 
         const scrapeData = metadata.scrapeData;
-        result.scrapeTitle = scrapeData.title || "";
-        if (scrapeData.posterPath) {
-          result.scrapePic = `https://image.tmdb.org/t/p/w500${scrapeData.posterPath}`;
-        }
-
-        if (matchedMapping.episodeNumber) {
-          result.episodeNumber = matchedMapping.episodeNumber;
-        }
-        if (matchedMapping.episodeName && !result.episodeName) {
-          result.episodeName = matchedMapping.episodeName;
-        }
 
         let fileName = "";
         const scrapeType = metadata.scrapeType || "";
@@ -1488,49 +1472,11 @@ async function play(params, context) {
     }
 
     let danmakuList = [];
-    let scrapeTitle = "";
-    let scrapePic = "";
-    let episodeNumber = null;
-    let episodeName = params.episodeName || "";
 
     if (metadataResult.status === "fulfilled" && metadataResult.value) {
       danmakuList = metadataResult.value.danmakuList || [];
-      scrapeTitle = metadataResult.value.scrapeTitle || "";
-      scrapePic = metadataResult.value.scrapePic || "";
-      episodeNumber = metadataResult.value.episodeNumber || null;
-      episodeName = metadataResult.value.episodeName || episodeName;
     } else if (metadataResult.status === "rejected") {
       OmniBox.log("warn", `获取元数据失败(不影响播放): ${metadataResult.reason && metadataResult.reason.message ? metadataResult.reason.message : metadataResult.reason}`);
-    }
-
-    try {
-      const sourceId = context.sourceId;
-      if (sourceId && typeof OmniBox.addPlayHistory === "function") {
-        const title = params.title || scrapeTitle || shareURL;
-        const pic = params.pic || scrapePic || "";
-
-        OmniBox.addPlayHistory({
-          vodId: videoId,
-          title: title,
-          pic: pic,
-          episode: playId,
-          sourceId: sourceId,
-          episodeNumber: episodeNumber,
-          episodeName: episodeName,
-        })
-          .then((added) => {
-            if (added) {
-              OmniBox.log("info", `已添加观看记录: ${title}`);
-            } else {
-              OmniBox.log("info", `观看记录已存在,跳过添加: ${title}`);
-            }
-          })
-          .catch((error) => {
-            OmniBox.log("warn", `添加观看记录失败: ${error.message}`);
-          });
-      }
-    } catch (error) {
-      OmniBox.log("warn", `添加观看记录失败: ${error.message}`);
     }
 
     const urlList = playInfo.url || [];
@@ -1580,6 +1526,10 @@ async function getDynamicFilters() {
             "value": "爱情"
           },
           {
+            "name": "恐怖",
+            "value": "恐怖"
+          },
+          {
             "name": "动作",
             "value": "动作"
           },
@@ -1604,8 +1554,8 @@ async function getDynamicFilters() {
             "value": "犯罪"
           },
           {
-            "name": "古装",
-            "value": "古装"
+            "name": "动画",
+            "value": "动画"
           },
           {
             "name": "奇幻",
@@ -1616,16 +1566,12 @@ async function getDynamicFilters() {
             "value": "武侠"
           },
           {
-            "name": "悬疑",
-            "value": "悬疑"
+            "name": "冒险",
+            "value": "冒险"
           },
           {
-            "name": "惊悚",
-            "value": "惊悚"
-          },
-          {
-            "name": "恐怖",
-            "value": "恐怖"
+            "name": "枪战",
+            "value": "枪战"
           },
           {
             "name": "悬疑",
@@ -1648,10 +1594,6 @@ async function getDynamicFilters() {
             "value": "文艺"
           },
           {
-            "name": "微电影",
-            "value": "微电影"
-          },
-          {
             "name": "古装",
             "value": "古装"
           },
@@ -1670,10 +1612,6 @@ async function getDynamicFilters() {
           {
             "name": "儿童",
             "value": "儿童"
-          },
-          {
-            "name": "网络电影",
-            "value": "网络电影"
           }
         ]
       },
@@ -1687,12 +1625,24 @@ async function getDynamicFilters() {
             "value": ""
           },
           {
+            "name": "大陆",
+            "value": "大陆"
+          },
+          {
             "name": "中国大陆",
             "value": "中国大陆"
           },
           {
+            "name": "香港",
+            "value": "香港"
+          },
+          {
             "name": "中国香港",
             "value": "中国香港"
+          },
+          {
+            "name": "台湾",
+            "value": "台湾"
           },
           {
             "name": "中国台湾",
@@ -1703,20 +1653,20 @@ async function getDynamicFilters() {
             "value": "美国"
           },
           {
-            "name": "日本",
-            "value": "日本"
-          },
-          {
-            "name": "韩国",
-            "value": "韩国"
+            "name": "法国",
+            "value": "法国"
           },
           {
             "name": "英国",
             "value": "英国"
           },
           {
-            "name": "法国",
-            "value": "法国"
+            "name": "日本",
+            "value": "日本"
+          },
+          {
+            "name": "韩国",
+            "value": "韩国"
           },
           {
             "name": "德国",
@@ -2032,12 +1982,8 @@ async function getDynamicFilters() {
             "value": "战争"
           },
           {
-            "name": "青春",
-            "value": "青春"
-          },
-          {
-            "name": "偶像",
-            "value": "偶像"
+            "name": "青春偶像",
+            "value": "青春偶像"
           },
           {
             "name": "喜剧",
@@ -2103,12 +2049,24 @@ async function getDynamicFilters() {
             "value": ""
           },
           {
+            "name": "大陆",
+            "value": "大陆"
+          },
+          {
             "name": "中国大陆",
             "value": "中国大陆"
           },
           {
+            "name": "香港",
+            "value": "香港"
+          },
+          {
             "name": "中国香港",
             "value": "中国香港"
+          },
+          {
+            "name": "台湾",
+            "value": "台湾"
           },
           {
             "name": "中国台湾",
@@ -2117,6 +2075,14 @@ async function getDynamicFilters() {
           {
             "name": "韩国",
             "value": "韩国"
+          },
+          {
+            "name": "香港",
+            "value": "香港"
+          },
+          {
+            "name": "台湾",
+            "value": "台湾"
           },
           {
             "name": "日本",
@@ -2137,6 +2103,10 @@ async function getDynamicFilters() {
           {
             "name": "新加坡",
             "value": "新加坡"
+          },
+          {
+            "name": "其他",
+            "value": "其他"
           }
         ]
       },
@@ -2399,89 +2369,6 @@ async function getDynamicFilters() {
     ],
     "3": [
       {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "热血",
-            "value": "热血"
-          },
-          {
-            "name": "科幻",
-            "value": "科幻"
-          },
-          {
-            "name": "推理",
-            "value": "推理"
-          },
-          {
-            "name": "搞笑",
-            "value": "搞笑"
-          },
-          {
-            "name": "冒险",
-            "value": "冒险"
-          },
-          {
-            "name": "校园",
-            "value": "校园"
-          },
-          {
-            "name": "动作",
-            "value": "动作"
-          },
-          {
-            "name": "机战",
-            "value": "机战"
-          },
-          {
-            "name": "运动",
-            "value": "运动"
-          },
-          {
-            "name": "战争",
-            "value": "战争"
-          },
-          {
-            "name": "少年",
-            "value": "少年"
-          },
-          {
-            "name": "少女",
-            "value": "少女"
-          },
-          {
-            "name": "社会",
-            "value": "社会"
-          },
-          {
-            "name": "原创",
-            "value": "原创"
-          },
-          {
-            "name": "亲子",
-            "value": "亲子"
-          },
-          {
-            "name": "益智",
-            "value": "益智"
-          },
-          {
-            "name": "励志",
-            "value": "励志"
-          },
-          {
-            "name": "其他",
-            "value": "其他"
-          }
-        ]
-      },
-      {
         "key": "area",
         "name": "地区",
         "init": "",
@@ -2489,6 +2376,10 @@ async function getDynamicFilters() {
           {
             "name": "全部地区",
             "value": ""
+          },
+          {
+            "name": "大陆",
+            "value": "大陆"
           },
           {
             "name": "中国大陆",
@@ -2503,8 +2394,35 @@ async function getDynamicFilters() {
             "value": "美国"
           },
           {
-            "name": "其他",
-            "value": "其他"
+            "name": "英国",
+            "value": "英国"
+          }
+        ]
+      },
+      {
+        "key": "lang",
+        "name": "语言",
+        "init": "",
+        "value": [
+          {
+            "name": "全部语言",
+            "value": ""
+          },
+          {
+            "name": "国语",
+            "value": "国语"
+          },
+          {
+            "name": "英语",
+            "value": "英语"
+          },
+          {
+            "name": "粤语",
+            "value": "粤语"
+          },
+          {
+            "name": "日语",
+            "value": "日语"
           }
         ]
       },
@@ -2566,8 +2484,24 @@ async function getDynamicFilters() {
             "value": "2015"
           },
           {
-            "name": "更早",
-            "value": "更早"
+            "name": "2014",
+            "value": "2014"
+          },
+          {
+            "name": "2013",
+            "value": "2013"
+          },
+          {
+            "name": "2012",
+            "value": "2012"
+          },
+          {
+            "name": "2011",
+            "value": "2011"
+          },
+          {
+            "name": "2010",
+            "value": "2010"
           }
         ]
       },
@@ -2712,6 +2646,193 @@ async function getDynamicFilters() {
     ],
     "4": [
       {
+        "key": "year",
+        "name": "时间",
+        "init": "",
+        "value": [
+          {
+            "name": "全部时间",
+            "value": ""
+          },
+          {
+            "name": "2026",
+            "value": "2026"
+          },
+          {
+            "name": "2025",
+            "value": "2025"
+          },
+          {
+            "name": "2024",
+            "value": "2024"
+          },
+          {
+            "name": "2023",
+            "value": "2023"
+          },
+          {
+            "name": "2022",
+            "value": "2022"
+          },
+          {
+            "name": "2021",
+            "value": "2021"
+          },
+          {
+            "name": "2020",
+            "value": "2020"
+          },
+          {
+            "name": "2019",
+            "value": "2019"
+          },
+          {
+            "name": "2018",
+            "value": "2018"
+          }
+        ]
+      },
+      {
+        "key": "letter",
+        "name": "字母",
+        "init": "",
+        "value": [
+          {
+            "name": "字母查找",
+            "value": ""
+          },
+          {
+            "name": "A",
+            "value": "A"
+          },
+          {
+            "name": "B",
+            "value": "B"
+          },
+          {
+            "name": "C",
+            "value": "C"
+          },
+          {
+            "name": "D",
+            "value": "D"
+          },
+          {
+            "name": "E",
+            "value": "E"
+          },
+          {
+            "name": "F",
+            "value": "F"
+          },
+          {
+            "name": "G",
+            "value": "G"
+          },
+          {
+            "name": "H",
+            "value": "H"
+          },
+          {
+            "name": "I",
+            "value": "I"
+          },
+          {
+            "name": "J",
+            "value": "J"
+          },
+          {
+            "name": "K",
+            "value": "K"
+          },
+          {
+            "name": "L",
+            "value": "L"
+          },
+          {
+            "name": "M",
+            "value": "M"
+          },
+          {
+            "name": "name",
+            "value": "name"
+          },
+          {
+            "name": "O",
+            "value": "O"
+          },
+          {
+            "name": "P",
+            "value": "P"
+          },
+          {
+            "name": "Q",
+            "value": "Q"
+          },
+          {
+            "name": "R",
+            "value": "R"
+          },
+          {
+            "name": "S",
+            "value": "S"
+          },
+          {
+            "name": "T",
+            "value": "T"
+          },
+          {
+            "name": "U",
+            "value": "U"
+          },
+          {
+            "name": "value",
+            "value": "value"
+          },
+          {
+            "name": "W",
+            "value": "W"
+          },
+          {
+            "name": "X",
+            "value": "X"
+          },
+          {
+            "name": "Y",
+            "value": "Y"
+          },
+          {
+            "name": "Z",
+            "value": "Z"
+          },
+          {
+            "name": "0-9",
+            "value": "0-9"
+          }
+        ]
+      },
+      {
+        "key": "sort",
+        "name": "排序",
+        "init": "",
+        "value": [
+          {
+            "name": "时间排序",
+            "value": ""
+          },
+          {
+            "name": "人气排序",
+            "value": "hits"
+          },
+          {
+            "name": "评分排序",
+            "value": "score"
+          }
+        ]
+      }
+    ],
+    "21": [
+      {
         "key": "class",
         "name": "剧情",
         "init": "",
@@ -2727,10 +2848,6 @@ async function getDynamicFilters() {
           {
             "name": "脱口秀",
             "value": "脱口秀"
-          },
-          {
-            "name": "选秀",
-            "value": "选秀"
           },
           {
             "name": "音乐",
@@ -2804,67 +2921,28 @@ async function getDynamicFilters() {
             "value": ""
           },
           {
-            "name": "中国大陆",
+            "name": "大陆",
             "value": "中国大陆"
           },
           {
-            "name": "中国香港",
-            "value": "中国香港"
-          },
-          {
-            "name": "中国台湾",
-            "value": "中国台湾"
+            "name": "中国大陆",
+            "value": "中国大陆"
           },
           {
             "name": "韩国",
             "value": "韩国"
           },
           {
-            "name": "日本",
-            "value": "日本"
-          },
-          {
             "name": "美国",
             "value": "美国"
-          }
-        ]
-      },
-      {
-        "key": "lang",
-        "name": "语言",
-        "init": "",
-        "value": [
-          {
-            "name": "全部语言",
-            "value": ""
           },
           {
-            "name": "国语",
-            "value": "国语"
+            "name": "英国",
+            "value": "英国"
           },
           {
-            "name": "英语",
-            "value": "英语"
-          },
-          {
-            "name": "粤语",
-            "value": "粤语"
-          },
-          {
-            "name": "闽南语",
-            "value": "闽南语"
-          },
-          {
-            "name": "韩语",
-            "value": "韩语"
-          },
-          {
-            "name": "日语",
-            "value": "日语"
-          },
-          {
-            "name": "其它",
-            "value": "其它"
+            "name": "日本",
+            "value": "日本"
           }
         ]
       },
@@ -2944,492 +3022,6 @@ async function getDynamicFilters() {
           {
             "name": "2010",
             "value": "2010"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          },
-          {
-            "name": "评分排序",
-            "value": "score"
-          }
-        ]
-      }
-    ],
-    "24": [
-      {
-        "key": "year",
-        "name": "时间",
-        "init": "",
-        "value": [
-          {
-            "name": "全部时间",
-            "value": ""
-          },
-          {
-            "name": "2026",
-            "value": "2026"
-          },
-          {
-            "name": "2025",
-            "value": "2025"
-          },
-          {
-            "name": "2024",
-            "value": "2024"
-          },
-          {
-            "name": "2023",
-            "value": "2023"
-          },
-          {
-            "name": "2022",
-            "value": "2022"
-          },
-          {
-            "name": "2021",
-            "value": "2021"
-          },
-          {
-            "name": "2020",
-            "value": "2020"
-          },
-          {
-            "name": "2019",
-            "value": "2019"
-          },
-          {
-            "name": "2018",
-            "value": "2018"
-          },
-          {
-            "name": "2017",
-            "value": "2017"
-          },
-          {
-            "name": "2016",
-            "value": "2016"
-          },
-          {
-            "name": "2015",
-            "value": "2015"
-          },
-          {
-            "name": "2014",
-            "value": "2014"
-          },
-          {
-            "name": "2013",
-            "value": "2013"
-          },
-          {
-            "name": "2012",
-            "value": "2012"
-          },
-          {
-            "name": "2011",
-            "value": "2011"
-          },
-          {
-            "name": "2010",
-            "value": "2010"
-          }
-        ]
-      },
-      {
-        "key": "letter",
-        "name": "字母",
-        "init": "",
-        "value": [
-          {
-            "name": "字母查找",
-            "value": ""
-          },
-          {
-            "name": "A",
-            "value": "A"
-          },
-          {
-            "name": "B",
-            "value": "B"
-          },
-          {
-            "name": "C",
-            "value": "C"
-          },
-          {
-            "name": "D",
-            "value": "D"
-          },
-          {
-            "name": "E",
-            "value": "E"
-          },
-          {
-            "name": "F",
-            "value": "F"
-          },
-          {
-            "name": "G",
-            "value": "G"
-          },
-          {
-            "name": "H",
-            "value": "H"
-          },
-          {
-            "name": "I",
-            "value": "I"
-          },
-          {
-            "name": "J",
-            "value": "J"
-          },
-          {
-            "name": "K",
-            "value": "K"
-          },
-          {
-            "name": "L",
-            "value": "L"
-          },
-          {
-            "name": "M",
-            "value": "M"
-          },
-          {
-            "name": "name",
-            "value": "name"
-          },
-          {
-            "name": "O",
-            "value": "O"
-          },
-          {
-            "name": "P",
-            "value": "P"
-          },
-          {
-            "name": "Q",
-            "value": "Q"
-          },
-          {
-            "name": "R",
-            "value": "R"
-          },
-          {
-            "name": "S",
-            "value": "S"
-          },
-          {
-            "name": "T",
-            "value": "T"
-          },
-          {
-            "name": "U",
-            "value": "U"
-          },
-          {
-            "name": "value",
-            "value": "value"
-          },
-          {
-            "name": "W",
-            "value": "W"
-          },
-          {
-            "name": "X",
-            "value": "X"
-          },
-          {
-            "name": "Y",
-            "value": "Y"
-          },
-          {
-            "name": "Z",
-            "value": "Z"
-          },
-          {
-            "name": "0-9",
-            "value": "0-9"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          },
-          {
-            "name": "评分排序",
-            "value": "score"
-          }
-        ]
-      }
-    ],
-    "29": [
-      {
-        "key": "year",
-        "name": "时间",
-        "init": "",
-        "value": [
-          {
-            "name": "全部时间",
-            "value": ""
-          },
-          {
-            "name": "2026",
-            "value": "2026"
-          },
-          {
-            "name": "2025",
-            "value": "2025"
-          },
-          {
-            "name": "2024",
-            "value": "2024"
-          },
-          {
-            "name": "2023",
-            "value": "2023"
-          },
-          {
-            "name": "2022",
-            "value": "2022"
-          },
-          {
-            "name": "2021",
-            "value": "2021"
-          },
-          {
-            "name": "2020",
-            "value": "2020"
-          },
-          {
-            "name": "2019",
-            "value": "2019"
-          },
-          {
-            "name": "2018",
-            "value": "2018"
-          },
-          {
-            "name": "2017",
-            "value": "2017"
-          },
-          {
-            "name": "2016",
-            "value": "2016"
-          },
-          {
-            "name": "2015",
-            "value": "2015"
-          },
-          {
-            "name": "2014",
-            "value": "2014"
-          },
-          {
-            "name": "2013",
-            "value": "2013"
-          },
-          {
-            "name": "2012",
-            "value": "2012"
-          },
-          {
-            "name": "2011",
-            "value": "2011"
-          },
-          {
-            "name": "2010",
-            "value": "2010"
-          }
-        ]
-      },
-      {
-        "key": "letter",
-        "name": "字母",
-        "init": "",
-        "value": [
-          {
-            "name": "字母查找",
-            "value": ""
-          },
-          {
-            "name": "A",
-            "value": "A"
-          },
-          {
-            "name": "B",
-            "value": "B"
-          },
-          {
-            "name": "C",
-            "value": "C"
-          },
-          {
-            "name": "D",
-            "value": "D"
-          },
-          {
-            "name": "E",
-            "value": "E"
-          },
-          {
-            "name": "F",
-            "value": "F"
-          },
-          {
-            "name": "G",
-            "value": "G"
-          },
-          {
-            "name": "H",
-            "value": "H"
-          },
-          {
-            "name": "I",
-            "value": "I"
-          },
-          {
-            "name": "J",
-            "value": "J"
-          },
-          {
-            "name": "K",
-            "value": "K"
-          },
-          {
-            "name": "L",
-            "value": "L"
-          },
-          {
-            "name": "M",
-            "value": "M"
-          },
-          {
-            "name": "name",
-            "value": "name"
-          },
-          {
-            "name": "O",
-            "value": "O"
-          },
-          {
-            "name": "P",
-            "value": "P"
-          },
-          {
-            "name": "Q",
-            "value": "Q"
-          },
-          {
-            "name": "R",
-            "value": "R"
-          },
-          {
-            "name": "S",
-            "value": "S"
-          },
-          {
-            "name": "T",
-            "value": "T"
-          },
-          {
-            "name": "U",
-            "value": "U"
-          },
-          {
-            "name": "value",
-            "value": "value"
-          },
-          {
-            "name": "W",
-            "value": "W"
-          },
-          {
-            "name": "X",
-            "value": "X"
-          },
-          {
-            "name": "Y",
-            "value": "Y"
-          },
-          {
-            "name": "Z",
-            "value": "Z"
-          },
-          {
-            "name": "0-9",
-            "value": "0-9"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          },
-          {
-            "name": "评分排序",
-            "value": "score"
-          }
-        ]
-      }
-    ],
-    "5": [
-      {
-        "key": "year",
-        "name": "时间",
-        "init": "",
-        "value": [
-          {
-            "name": "全部时间",
-            "value": ""
-          },
-          {
-            "name": "2026",
-            "value": "2026"
-          },
-          {
-            "name": "2025",
-            "value": "2025"
-          },
-          {
-            "name": "2024",
-            "value": "2024"
-          },
-          {
-            "name": "2023",
-            "value": "2023"
           }
         ]
       },

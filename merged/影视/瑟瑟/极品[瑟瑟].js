@@ -1,9 +1,5 @@
 // @name 采集站模板-自动解析视频type生成分类
-// @version 1.0.1
-<<<<<<< HEAD
-// @indexs 0
-=======
->>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7
+// @version 1.0.3
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/极品[瑟瑟].js
 /**
  * OmniBox 采集站直接爬虫脚本

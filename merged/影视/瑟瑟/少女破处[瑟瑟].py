@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 # @name 少女破处
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/少女破处[瑟瑟].py
-# @version 1.0.1
-# @indexs 0
+# @version 1.0.2
 
 import re
 import html

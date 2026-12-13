@@ -1,10 +1,9 @@
-// @name 二小
+// @name 闪电
 // @author
-// @description 刮削：支持，弹幕：支持，嗅探：支持
-// @dependencies axios, cheerio
-// @version 1.0.1
-// @indexs 1
-// @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/网盘/二小[网盘].js
+// @description 刮削：支持，弹幕：支持，播放记录：支持
+// @dependencies: axios, cheerio
+// @version 1.0.9
+// @downloadURL https://gh-proxy.org/https://github.com/Silent1566/OmniBox-Spider/raw/refs/heads/main/影视/网盘/闪电.js
 
 // 引入 OmniBox SDK
 const OmniBox = require("omnibox_sdk");
@@ -33,7 +32,7 @@ function splitConfigList(value) {
 }
 
 // 网站地址(可以通过环境变量配置,支持多个域名用逗号/分号分割)
-const WEB_SITE_CONFIG = process.env.WEB_SITE_ERXIAO || "https://www.2xiaopan.top;https://www.erixaopan.fun;https://2xiaopan.top;https://www.wexwp.cc;";
+const WEB_SITE_CONFIG = process.env.WEB_SITE_SHANDIAN || "https://sd.sduc.site;";
 const WEB_SITES = splitConfigList(WEB_SITE_CONFIG);
 // 读取环境变量:支持多个网盘类型,用逗号/分号分割
 const DRIVE_TYPE_CONFIG = splitConfigList(process.env.DRIVE_TYPE_CONFIG || "quark;uc");
@@ -1416,10 +1415,6 @@ async function play(params, context) {
     const metadataPromise = (async () => {
       const result = {
         danmakuList: [],
-        scrapeTitle: "",
-        scrapePic: "",
-        episodeNumber: null,
-        episodeName: params.episodeName || playMeta.e || "",
       };
 
       if (!videoId) return result;
@@ -1437,17 +1432,6 @@ async function play(params, context) {
         }
 
         const scrapeData = metadata.scrapeData;
-        result.scrapeTitle = scrapeData.title || "";
-        if (scrapeData.posterPath) {
-          result.scrapePic = `https://image.tmdb.org/t/p/w500${scrapeData.posterPath}`;
-        }
-
-        if (matchedMapping.episodeNumber) {
-          result.episodeNumber = matchedMapping.episodeNumber;
-        }
-        if (matchedMapping.episodeName && !result.episodeName) {
-          result.episodeName = matchedMapping.episodeName;
-        }
 
         let fileName = "";
         const scrapeType = metadata.scrapeType || "";
@@ -1488,49 +1472,11 @@ async function play(params, context) {
     }
 
     let danmakuList = [];
-    let scrapeTitle = "";
-    let scrapePic = "";
-    let episodeNumber = null;
-    let episodeName = params.episodeName || "";
 
     if (metadataResult.status === "fulfilled" && metadataResult.value) {
       danmakuList = metadataResult.value.danmakuList || [];
-      scrapeTitle = metadataResult.value.scrapeTitle || "";
-      scrapePic = metadataResult.value.scrapePic || "";
-      episodeNumber = metadataResult.value.episodeNumber || null;
-      episodeName = metadataResult.value.episodeName || episodeName;
     } else if (metadataResult.status === "rejected") {
       OmniBox.log("warn", `获取元数据失败(不影响播放): ${metadataResult.reason && metadataResult.reason.message ? metadataResult.reason.message : metadataResult.reason}`);
-    }
-
-    try {
-      const sourceId = context.sourceId;
-      if (sourceId && typeof OmniBox.addPlayHistory === "function") {
-        const title = params.title || scrapeTitle || shareURL;
-        const pic = params.pic || scrapePic || "";
-
-        OmniBox.addPlayHistory({
-          vodId: videoId,
-          title: title,
-          pic: pic,
-          episode: playId,
-          sourceId: sourceId,
-          episodeNumber: episodeNumber,
-          episodeName: episodeName,
-        })
-          .then((added) => {
-            if (added) {
-              OmniBox.log("info", `已添加观看记录: ${title}`);
-            } else {
-              OmniBox.log("info", `观看记录已存在,跳过添加: ${title}`);
-            }
-          })
-          .catch((error) => {
-            OmniBox.log("warn", `添加观看记录失败: ${error.message}`);
-          });
-      }
-    } catch (error) {
-      OmniBox.log("warn", `添加观看记录失败: ${error.message}`);
     }
 
     const urlList = playInfo.url || [];
@@ -1563,109 +1509,69 @@ async function getDynamicFilters() {
   return {
     "1": [
       {
-        "key": "class",
-        "name": "剧情",
+        "key": "tid",
+        "name": "类型",
         "init": "",
         "value": [
           {
-            "name": "全部剧情",
+            "name": "全部类型",
             "value": ""
           },
           {
-            "name": "喜剧",
-            "value": "喜剧"
+            "name": "动作片",
+            "value": "12"
           },
           {
-            "name": "爱情",
-            "value": "爱情"
+            "name": "喜剧片",
+            "value": "102"
           },
           {
-            "name": "恐怖",
-            "value": "恐怖"
+            "name": "爱情片",
+            "value": "103"
           },
           {
-            "name": "动作",
-            "value": "动作"
+            "name": "科幻片",
+            "value": "104"
           },
           {
-            "name": "科幻",
-            "value": "科幻"
+            "name": "剧情片",
+            "value": "105"
           },
           {
-            "name": "剧情",
-            "value": "剧情"
+            "name": "悬疑片",
+            "value": "106"
           },
           {
-            "name": "战争",
-            "value": "战争"
+            "name": "惊悚片",
+            "value": "107"
           },
           {
-            "name": "警匪",
-            "value": "警匪"
+            "name": "恐怖片",
+            "value": "108"
           },
           {
-            "name": "犯罪",
-            "value": "犯罪"
+            "name": "犯罪片",
+            "value": "109"
           },
           {
-            "name": "动画",
-            "value": "动画"
+            "name": "武侠片",
+            "value": "110"
           },
           {
-            "name": "奇幻",
-            "value": "奇幻"
+            "name": "冒险片",
+            "value": "111"
           },
           {
-            "name": "武侠",
-            "value": "武侠"
+            "name": "奇幻片",
+            "value": "112"
           },
           {
-            "name": "冒险",
-            "value": "冒险"
+            "name": "战争片",
+            "value": "113"
           },
           {
-            "name": "枪战",
-            "value": "枪战"
-          },
-          {
-            "name": "悬疑",
-            "value": "悬疑"
-          },
-          {
-            "name": "惊悚",
-            "value": "惊悚"
-          },
-          {
-            "name": "经典",
-            "value": "经典"
-          },
-          {
-            "name": "青春",
-            "value": "青春"
-          },
-          {
-            "name": "文艺",
-            "value": "文艺"
-          },
-          {
-            "name": "古装",
-            "value": "古装"
-          },
-          {
-            "name": "历史",
-            "value": "历史"
-          },
-          {
-            "name": "运动",
-            "value": "运动"
-          },
-          {
-            "name": "农村",
-            "value": "农村"
-          },
-          {
-            "name": "儿童",
-            "value": "儿童"
+            "name": "记录片",
+            "value": "114"
           }
         ]
       },
@@ -1707,8 +1613,8 @@ async function getDynamicFilters() {
             "value": "美国"
           },
           {
-            "name": "法国",
-            "value": "法国"
+            "name": "韩国",
+            "value": "韩国"
           },
           {
             "name": "英国",
@@ -1719,36 +1625,28 @@ async function getDynamicFilters() {
             "value": "日本"
           },
           {
-            "name": "韩国",
-            "value": "韩国"
-          },
-          {
-            "name": "德国",
-            "value": "德国"
-          },
-          {
-            "name": "泰国",
-            "value": "泰国"
-          },
-          {
-            "name": "印度",
-            "value": "印度"
+            "name": "法国",
+            "value": "法国"
           },
           {
             "name": "意大利",
             "value": "意大利"
           },
           {
+            "name": "德国",
+            "value": "德国"
+          },
+          {
             "name": "西班牙",
             "value": "西班牙"
           },
           {
-            "name": "加拿大",
-            "value": "加拿大"
+            "name": "泰国",
+            "value": "泰国"
           },
           {
-            "name": "其他",
-            "value": "其他"
+            "name": "其它",
+            "value": "其它"
           }
         ]
       },
@@ -1884,7 +1782,7 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "字母查找",
+            "name": "全部字母",
             "value": ""
           },
           {
@@ -2003,15 +1901,15 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "时间排序",
+            "name": "默认排序",
             "value": ""
           },
           {
-            "name": "人气排序",
+            "name": "人气",
             "value": "hits"
           },
           {
-            "name": "评分排序",
+            "name": "评分",
             "value": "score"
           }
         ]
@@ -2019,77 +1917,33 @@ async function getDynamicFilters() {
     ],
     "2": [
       {
-        "key": "class",
-        "name": "剧情",
+        "key": "tid",
+        "name": "类型",
         "init": "",
         "value": [
           {
-            "name": "全部剧情",
+            "name": "全部类型",
             "value": ""
           },
           {
-            "name": "古装",
-            "value": "古装"
+            "name": "国产剧",
+            "value": "201"
           },
           {
-            "name": "战争",
-            "value": "战争"
+            "name": "港台剧",
+            "value": "202"
           },
           {
-            "name": "青春偶像",
-            "value": "青春偶像"
+            "name": "欧美韩剧",
+            "value": "203"
           },
           {
-            "name": "喜剧",
-            "value": "喜剧"
+            "name": "日韩剧",
+            "value": "204"
           },
           {
-            "name": "家庭",
-            "value": "家庭"
-          },
-          {
-            "name": "犯罪",
-            "value": "犯罪"
-          },
-          {
-            "name": "动作",
-            "value": "动作"
-          },
-          {
-            "name": "奇幻",
-            "value": "奇幻"
-          },
-          {
-            "name": "剧情",
-            "value": "剧情"
-          },
-          {
-            "name": "历史",
-            "value": "历史"
-          },
-          {
-            "name": "经典",
-            "value": "经典"
-          },
-          {
-            "name": "乡村",
-            "value": "乡村"
-          },
-          {
-            "name": "情景",
-            "value": "情景"
-          },
-          {
-            "name": "商战",
-            "value": "商战"
-          },
-          {
-            "name": "网剧",
-            "value": "网剧"
-          },
-          {
-            "name": "其他",
-            "value": "其他"
+            "name": "海外剧",
+            "value": "205"
           }
         ]
       },
@@ -2103,28 +1957,12 @@ async function getDynamicFilters() {
             "value": ""
           },
           {
-            "name": "大陆",
-            "value": "大陆"
-          },
-          {
             "name": "中国大陆",
             "value": "中国大陆"
           },
           {
-            "name": "香港",
-            "value": "香港"
-          },
-          {
-            "name": "中国香港",
-            "value": "中国香港"
-          },
-          {
-            "name": "台湾",
-            "value": "台湾"
-          },
-          {
-            "name": "中国台湾",
-            "value": "中国台湾"
+            "name": "大陆",
+            "value": "大陆"
           },
           {
             "name": "韩国",
@@ -2288,7 +2126,7 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "字母查找",
+            "name": "全部字母",
             "value": ""
           },
           {
@@ -2407,21 +2245,48 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "时间排序",
+            "name": "默认排序",
             "value": ""
           },
           {
-            "name": "人气排序",
+            "name": "人气",
             "value": "hits"
           },
           {
-            "name": "评分排序",
+            "name": "评分",
             "value": "score"
           }
         ]
       }
     ],
     "3": [
+      {
+        "key": "tid",
+        "name": "类型",
+        "init": "",
+        "value": [
+          {
+            "name": "全部类型",
+            "value": ""
+          },
+          {
+            "name": "大陆综艺",
+            "value": "301"
+          },
+          {
+            "name": "港台综艺",
+            "value": "302"
+          },
+          {
+            "name": "欧美综艺",
+            "value": "303"
+          },
+          {
+            "name": "日韩综艺",
+            "value": "304"
+          }
+        ]
+      },
       {
         "key": "area",
         "name": "地区",
@@ -2440,8 +2305,16 @@ async function getDynamicFilters() {
             "value": "中国大陆"
           },
           {
-            "name": "日本",
-            "value": "日本"
+            "name": "韩国",
+            "value": "韩国"
+          },
+          {
+            "name": "香港",
+            "value": "香港"
+          },
+          {
+            "name": "台湾",
+            "value": "台湾"
           },
           {
             "name": "美国",
@@ -2450,6 +2323,34 @@ async function getDynamicFilters() {
           {
             "name": "英国",
             "value": "英国"
+          },
+          {
+            "name": "日本",
+            "value": "日本"
+          },
+          {
+            "name": "法国",
+            "value": "法国"
+          },
+          {
+            "name": "意大利",
+            "value": "意大利"
+          },
+          {
+            "name": "德国",
+            "value": "德国"
+          },
+          {
+            "name": "西班牙",
+            "value": "西班牙"
+          },
+          {
+            "name": "泰国",
+            "value": "泰国"
+          },
+          {
+            "name": "其它",
+            "value": "其它"
           }
         ]
       },
@@ -2475,8 +2376,28 @@ async function getDynamicFilters() {
             "value": "粤语"
           },
           {
+            "name": "闽南语",
+            "value": "闽南语"
+          },
+          {
+            "name": "韩语",
+            "value": "韩语"
+          },
+          {
             "name": "日语",
             "value": "日语"
+          },
+          {
+            "name": "法语",
+            "value": "法语"
+          },
+          {
+            "name": "德语",
+            "value": "德语"
+          },
+          {
+            "name": "其它",
+            "value": "其它"
           }
         ]
       },
@@ -2565,7 +2486,7 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "字母查找",
+            "name": "全部字母",
             "value": ""
           },
           {
@@ -2684,15 +2605,15 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "时间排序",
+            "name": "默认排序",
             "value": ""
           },
           {
-            "name": "人气排序",
+            "name": "人气",
             "value": "hits"
           },
           {
-            "name": "评分排序",
+            "name": "评分",
             "value": "score"
           }
         ]
@@ -2700,195 +2621,8 @@ async function getDynamicFilters() {
     ],
     "4": [
       {
-        "key": "year",
-        "name": "时间",
-        "init": "",
-        "value": [
-          {
-            "name": "全部时间",
-            "value": ""
-          },
-          {
-            "name": "2026",
-            "value": "2026"
-          },
-          {
-            "name": "2025",
-            "value": "2025"
-          },
-          {
-            "name": "2024",
-            "value": "2024"
-          },
-          {
-            "name": "2023",
-            "value": "2023"
-          },
-          {
-            "name": "2022",
-            "value": "2022"
-          },
-          {
-            "name": "2021",
-            "value": "2021"
-          },
-          {
-            "name": "2020",
-            "value": "2020"
-          },
-          {
-            "name": "2019",
-            "value": "2019"
-          },
-          {
-            "name": "2018",
-            "value": "2018"
-          }
-        ]
-      },
-      {
-        "key": "letter",
-        "name": "字母",
-        "init": "",
-        "value": [
-          {
-            "name": "字母查找",
-            "value": ""
-          },
-          {
-            "name": "A",
-            "value": "A"
-          },
-          {
-            "name": "B",
-            "value": "B"
-          },
-          {
-            "name": "C",
-            "value": "C"
-          },
-          {
-            "name": "D",
-            "value": "D"
-          },
-          {
-            "name": "E",
-            "value": "E"
-          },
-          {
-            "name": "F",
-            "value": "F"
-          },
-          {
-            "name": "G",
-            "value": "G"
-          },
-          {
-            "name": "H",
-            "value": "H"
-          },
-          {
-            "name": "I",
-            "value": "I"
-          },
-          {
-            "name": "J",
-            "value": "J"
-          },
-          {
-            "name": "K",
-            "value": "K"
-          },
-          {
-            "name": "L",
-            "value": "L"
-          },
-          {
-            "name": "M",
-            "value": "M"
-          },
-          {
-            "name": "name",
-            "value": "name"
-          },
-          {
-            "name": "O",
-            "value": "O"
-          },
-          {
-            "name": "P",
-            "value": "P"
-          },
-          {
-            "name": "Q",
-            "value": "Q"
-          },
-          {
-            "name": "R",
-            "value": "R"
-          },
-          {
-            "name": "S",
-            "value": "S"
-          },
-          {
-            "name": "T",
-            "value": "T"
-          },
-          {
-            "name": "U",
-            "value": "U"
-          },
-          {
-            "name": "value",
-            "value": "value"
-          },
-          {
-            "name": "W",
-            "value": "W"
-          },
-          {
-            "name": "X",
-            "value": "X"
-          },
-          {
-            "name": "Y",
-            "value": "Y"
-          },
-          {
-            "name": "Z",
-            "value": "Z"
-          },
-          {
-            "name": "0-9",
-            "value": "0-9"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          },
-          {
-            "name": "评分排序",
-            "value": "score"
-          }
-        ]
-      }
-    ],
-    "21": [
-      {
-        "key": "class",
-        "name": "剧情",
+        "key": "tid",
+        "name": "类型",
         "init": "",
         "value": [
           {
@@ -2896,72 +2630,28 @@ async function getDynamicFilters() {
             "value": ""
           },
           {
-            "name": "真人秀",
-            "value": "真人秀"
+            "name": "动画片",
+            "value": "401"
           },
           {
-            "name": "脱口秀",
-            "value": "脱口秀"
+            "name": "国产动漫",
+            "value": "402"
           },
           {
-            "name": "音乐",
-            "value": "音乐"
+            "name": "日韩动漫",
+            "value": "403"
           },
           {
-            "name": "情感",
-            "value": "情感"
+            "name": "欧美动漫",
+            "value": "404"
           },
           {
-            "name": "竞技",
-            "value": "竞技"
+            "name": "港台动漫",
+            "value": "405"
           },
           {
-            "name": "访谈",
-            "value": "访谈"
-          },
-          {
-            "name": "文化",
-            "value": "文化"
-          },
-          {
-            "name": "益智",
-            "value": "益智"
-          },
-          {
-            "name": "美食",
-            "value": "美食"
-          },
-          {
-            "name": "亲子",
-            "value": "亲子"
-          },
-          {
-            "name": "旅行",
-            "value": "旅行"
-          },
-          {
-            "name": "观察",
-            "value": "观察"
-          },
-          {
-            "name": "剧情",
-            "value": "剧情"
-          },
-          {
-            "name": "晚会",
-            "value": "晚会"
-          },
-          {
-            "name": "生活",
-            "value": "生活"
-          },
-          {
-            "name": "职业",
-            "value": "职业"
-          },
-          {
-            "name": "其他",
-            "value": "其他"
+            "name": "海外动漫",
+            "value": "406"
           }
         ]
       },
@@ -2976,7 +2666,7 @@ async function getDynamicFilters() {
           },
           {
             "name": "大陆",
-            "value": "中国大陆"
+            "value": "大陆"
           },
           {
             "name": "中国大陆",
@@ -2985,6 +2675,14 @@ async function getDynamicFilters() {
           {
             "name": "韩国",
             "value": "韩国"
+          },
+          {
+            "name": "香港",
+            "value": "香港"
+          },
+          {
+            "name": "台湾",
+            "value": "台湾"
           },
           {
             "name": "美国",
@@ -2997,6 +2695,77 @@ async function getDynamicFilters() {
           {
             "name": "日本",
             "value": "日本"
+          },
+          {
+            "name": "法国",
+            "value": "法国"
+          },
+          {
+            "name": "意大利",
+            "value": "意大利"
+          },
+          {
+            "name": "德国",
+            "value": "德国"
+          },
+          {
+            "name": "西班牙",
+            "value": "西班牙"
+          },
+          {
+            "name": "泰国",
+            "value": "泰国"
+          },
+          {
+            "name": "其它",
+            "value": "其它"
+          }
+        ]
+      },
+      {
+        "key": "lang",
+        "name": "语言",
+        "init": "",
+        "value": [
+          {
+            "name": "全部语言",
+            "value": ""
+          },
+          {
+            "name": "国语",
+            "value": "国语"
+          },
+          {
+            "name": "英语",
+            "value": "英语"
+          },
+          {
+            "name": "粤语",
+            "value": "粤语"
+          },
+          {
+            "name": "闽南语",
+            "value": "闽南语"
+          },
+          {
+            "name": "韩语",
+            "value": "韩语"
+          },
+          {
+            "name": "日语",
+            "value": "日语"
+          },
+          {
+            "name": "法语",
+            "value": "法语"
+          },
+          {
+            "name": "德语",
+            "value": "德语"
+          },
+          {
+            "name": "其它",
+            "value": "其它"
           }
         ]
       },
@@ -3085,7 +2854,7 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "字母查找",
+            "name": "全部字母",
             "value": ""
           },
           {
@@ -3204,15 +2973,182 @@ async function getDynamicFilters() {
         "init": "",
         "value": [
           {
-            "name": "时间排序",
+            "name": "默认排序",
             "value": ""
           },
           {
-            "name": "人气排序",
+            "name": "人气",
             "value": "hits"
           },
           {
-            "name": "评分排序",
+            "name": "评分",
+            "value": "score"
+          }
+        ]
+      }
+    ],
+    "30": [
+      {
+        "key": "year",
+        "name": "时间",
+        "init": "",
+        "value": [
+          {
+            "name": "全部时间",
+            "value": ""
+          },
+          {
+            "name": "2026",
+            "value": "2026"
+          },
+          {
+            "name": "2025",
+            "value": "2025"
+          },
+          {
+            "name": "2024",
+            "value": "2024"
+          },
+          {
+            "name": "2023",
+            "value": "2023"
+          }
+        ]
+      },
+      {
+        "key": "letter",
+        "name": "字母",
+        "init": "",
+        "value": [
+          {
+            "name": "全部字母",
+            "value": ""
+          },
+          {
+            "name": "A",
+            "value": "A"
+          },
+          {
+            "name": "B",
+            "value": "B"
+          },
+          {
+            "name": "C",
+            "value": "C"
+          },
+          {
+            "name": "D",
+            "value": "D"
+          },
+          {
+            "name": "E",
+            "value": "E"
+          },
+          {
+            "name": "F",
+            "value": "F"
+          },
+          {
+            "name": "G",
+            "value": "G"
+          },
+          {
+            "name": "H",
+            "value": "H"
+          },
+          {
+            "name": "I",
+            "value": "I"
+          },
+          {
+            "name": "J",
+            "value": "J"
+          },
+          {
+            "name": "K",
+            "value": "K"
+          },
+          {
+            "name": "L",
+            "value": "L"
+          },
+          {
+            "name": "M",
+            "value": "M"
+          },
+          {
+            "name": "name",
+            "value": "name"
+          },
+          {
+            "name": "O",
+            "value": "O"
+          },
+          {
+            "name": "P",
+            "value": "P"
+          },
+          {
+            "name": "Q",
+            "value": "Q"
+          },
+          {
+            "name": "R",
+            "value": "R"
+          },
+          {
+            "name": "S",
+            "value": "S"
+          },
+          {
+            "name": "T",
+            "value": "T"
+          },
+          {
+            "name": "U",
+            "value": "U"
+          },
+          {
+            "name": "value",
+            "value": "value"
+          },
+          {
+            "name": "W",
+            "value": "W"
+          },
+          {
+            "name": "X",
+            "value": "X"
+          },
+          {
+            "name": "Y",
+            "value": "Y"
+          },
+          {
+            "name": "Z",
+            "value": "Z"
+          },
+          {
+            "name": "0-9",
+            "value": "0-9"
+          }
+        ]
+      },
+      {
+        "key": "sort",
+        "name": "排序",
+        "init": "",
+        "value": [
+          {
+            "name": "默认排序",
+            "value": ""
+          },
+          {
+            "name": "人气",
+            "value": "hits"
+          },
+          {
+            "name": "评分",
             "value": "score"
           }
         ]

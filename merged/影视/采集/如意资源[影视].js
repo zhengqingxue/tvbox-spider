@@ -1,8 +1,7 @@
 // @name 如意资源
 // @author
 // @description 刮削：支持，弹幕：支持，嗅探：支持，类型筛选：支持
-// @version 1.0.1
-// @indexs 1
+// @version 1.0.2
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/如意资源[影视].js
 
 const OmniBox = require("omnibox_sdk");

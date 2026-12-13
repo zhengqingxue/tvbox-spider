@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 # @name 日日撸
-# @version 1.0.1
+# @version 1.0.2
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/日日撸[瑟瑟].py
-# @indexs 0
 # @dependencies requests,beautifulsoup4
 
 import json

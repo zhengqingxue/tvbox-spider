@@ -1,11 +1,10 @@
 // @name 莫小影
 <<<<<<< HEAD
 // @description 莫小影（现千千影视）页面解析，支持首页、分类、搜索、详情、多线路播放与嗅探兜底
-// @version 1.0.1
-// @indexs 1
+// @version 1.0.2
 =======
 // @description 莫小影（现千千影视）页面解析，支持首页、分类、搜索、详情、多线路播放与嗅探兜底；部分线路广告多，部分线路失效。
-// @version 1.0.0
+// @version 1.0.1
 >>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7
 // @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/莫小影[影视].js
 

@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 # @name 极品少女
 # @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/瑟瑟/极品少女[瑟瑟].py
-# @version 1.0.1
-# @indexs 0
+# @version 1.0.2
 # @dependencies pycryptodome
 
 import base64
