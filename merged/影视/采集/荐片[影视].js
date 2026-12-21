@@ -1,1268 +1,762 @@
-// @name 荐片APP
+// @name 荐片
 // @author
-<<<<<<< HEAD
-// @description 刮削：支持，弹幕：支持，播放记录：支持，嗅探：支持
-// @version 1.0.2
-=======
-// @description 刮削：支持，弹幕：支持，播放记录：支持，嗅探：支持；线路多但是部分线路会播放失效
-// @version 1.0.1
->>>>>>> 36e966daf77217b88ab7895f7f6d9e43d72ceae7
-// @downloadURL https://raw.githubusercontent.com/wxnlq/OmniBox-Spider/refs/heads/main/影视/采集/荐片[影视].js
-/**
- * ============================================================================
- * 荐片APP - OmniBox 爬虫脚本
- * ============================================================================
- *
- * 功能说明:
- * - 提供荐片视频APP源的 OmniBox 格式接口
- * - 支持分类浏览、搜索、详情、播放等功能
- * - 集成 Netflix 分类(放在分类列表最后)
- * - 自动屏蔽 FTP/边下边播线路,保留其他线路
- * - 搜索过滤功能,精准匹配搜索结果
- *
- * 主要特性:
- * 1. 分类支持:电影、电视剧、动漫、综艺、短剧、纪录片、Netflix
- * 2. 筛选功能:支持类型、地区、年份、排序等筛选条件
- * 3. 线路过滤:自动过滤包含"FTP"、"边下边播"、"VIP"关键字的线路
- * 4. 图片域名:自动处理图片 URL,支持多域名
- * 5. 搜索过滤:精准匹配结果,删除多余无关条目
- *
- * 日期:2025.02.27
- * ============================================================================
- */
+// @description OmniBox 影视源（key: jianpian）
+// @dependencies: axios, cheerio
+// @version 1.0.0
+// @downloadURL https://gh-proxy.org/https://github.com/wxnlq/OmniBox-Spider/raw/refs/heads/main/影视/移植/荐片[影视].js
 
+/**
+ * 荐片（key: jianpian）
+ * OmniBox JavaScript 源：新建 JavaScript 类型源后整文件贴入。
+ * 由 tools/gen-omnibox-from-vendor.js 从 vendor/spiders/荐片.js 生成，改站请改 vendor 原文件后重新生成。
+ * 可选环境变量：JIANPIAN_URLS=地址1,地址2（覆盖站点默认地址）
+ */
+"use strict";
+
+// ==================== OmniBox 适配层（生成器内嵌，勿手改） ====================
 const OmniBox = require("omnibox_sdk");
+const runner = require("spider_runner");
 
-/**
- * 配置信息
- */
-const jpConfig = {
-  // 主 API 域名
-  host: "https://h5.jianpianips1.com",
-  // 图片域名
-  imgHost: "https://img.ztfgh.com",
-  // 请求头
-  headers: {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-    'Accept': 'application/json, text/plain, */*',
-    'Accept-Language': 'zh-CN,zh;q=0.9',
-    'Origin': 'https://h5.jianpianips1.com',
-    'Referer': 'https://h5.jianpianips1.com/'
-  },
-  // 超时时间(毫秒)
-  timeout: 10000
-};
+const __UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) " +
+  "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1";
 
-// 播放请求头
-const PLAY_HEADERS = {
-  'User-Agent': jpConfig.headers['User-Agent'],
-  'Referer': jpConfig.host,
-  'Origin': jpConfig.host
-};
-
-// 弹幕API配置(目前仅预留)
-const DANMU_API = process.env.DANMU_API || "";
-
-/**
- * 分类映射表
- */
-const categoryMap = {
-  '1': '电影',
-  '2': '电视剧',
-  '3': '动漫',
-  '4': '综艺',
-  '67': '短剧',
-  '50': '纪录片',
-  'netflix': 'Netflix'
-};
-
-/**
- * 日志工具函数
- */
-const logInfo = (message, data = null) => {
-  if (data) {
-    OmniBox.log("info", `[荐片APP] ${message}: ${JSON.stringify(data)}`);
-  } else {
-    OmniBox.log("info", `[荐片APP] ${message}`);
-  }
-};
-
-const logError = (message, error) => {
-  OmniBox.log("error", `[荐片APP] ${message}: ${error.message || error}`);
-};
-
-const logWarn = (message) => {
-  OmniBox.log("warn", `[荐片APP] ${message}`);
-};
-
-/**
- * 元数据编解码，用于透传刮削/弹幕信息
- */
-const encodeMeta = (obj) => {
-  try {
-    return Buffer.from(JSON.stringify(obj || {}), "utf8").toString("base64");
-  } catch {
-    return "";
-  }
-};
-
-const decodeMeta = (str) => {
-  try {
-    const raw = Buffer.from(str || "", "base64").toString("utf8");
-    return JSON.parse(raw || "{}");
-  } catch {
-    return {};
-  }
-};
-
-/**
- * 预处理标题,去掉常见干扰项
- */
-function preprocessTitle(title) {
-  if (!title) return "";
-  return title
-    .replace(/4[kK]|[xX]26[45]|720[pP]|1080[pP]|2160[pP]/g, " ")
-    .replace(/[hH]\.?26[45]/g, " ")
-    .replace(/BluRay|WEB-DL|HDR|REMUX/gi, " ")
-    .replace(/\.mp4|\.mkv|\.avi|\.flv/gi, " ");
+// ---- 网盘识别（getPanInfos 兼容形状：{key,name,pic,validator}） ----
+const __PAN_DEFS = [
+  ["quark", "夸克", /pan\.quark\.cn/i],
+  ["uc", "UC", /drive\.uc\.cn/i],
+  ["baidu", "百度", /pan\.baidu\.com/i],
+  ["115", "115", /(?:115\.com|anxia\.com)/i],
+  ["123", "123", /123(?:pan|684|865|912|pan\.cn)/i],
+  ["tianyi", "天翼", /cloud\.189\.cn/i],
+  ["yidong", "移动", /(?:yun\.139\.com|caiyun)/i],
+  ["guangyapan", "光鸭", /guangya/i],
+  ["xunlei", "迅雷", /pan\.xunlei\.com/i],
+  ["ali", "阿里", /(?:aliyundrive|alipan)\.com/i],
+];
+function __getPanInfos() {
+  return __PAN_DEFS.map(([key, name, re]) => ({
+    key, name, pic: "",
+    validator: (link) => typeof link === "string" && re.test(link),
+  }));
+}
+function __deduplicateShareUrls(urls) {
+  return [...new Set((urls || []).filter(Boolean))];
 }
 
-/**
- * 将中文数字转换为阿拉伯数字
- */
-function chineseToArabic(cn) {
-  const map = { '零': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10 };
-  if (!isNaN(cn)) return parseInt(cn);
-  if (cn.length === 1) return map[cn] || cn;
-  if (cn.length === 2) {
-    if (cn[0] === '十') return 10 + map[cn[1]];
-    if (cn[1] === '十') return map[cn[0]] * 10;
-  }
-  if (cn.length === 3) return map[cn[0]] * 10 + map[cn[2]];
-  return cn;
-}
-
-/**
- * 从标题中提取集数数字
- */
-function extractEpisode(title) {
-  if (!title) return "";
-
-  const processedTitle = preprocessTitle(title).trim();
-
-  // 1. 中文格式:第XX集/话
-  const cnMatch = processedTitle.match(/第\s*([零一二三四五六七八九十0-9]+)\s*[集话章节回期]/);
-  if (cnMatch) return String(chineseToArabic(cnMatch[1]));
-
-  // 2. S01E03 格式
-  const seMatch = processedTitle.match(/[Ss](?:\d{1,2})?[-._\s]*[Ee](\d{1,3})/i);
-  if (seMatch) return seMatch[1];
-
-  // 3. EP/E 格式
-  const epMatch = processedTitle.match(/\b(?:EP|E)[-._\s]*(\d{1,3})\b/i);
-  if (epMatch) return epMatch[1];
-
-  // 4. 括号格式 [03]
-  const bracketMatch = processedTitle.match(/[\[\(【(](\d{1,3})[\]\)】)]/);
-  if (bracketMatch) {
-    const num = bracketMatch[1];
-    if (!["720", "1080", "480"].includes(num)) return num;
-  }
-
-  return "";
-}
-
-/**
- * 构建用于弹幕匹配的文件名(后续扩展)
- */
-function buildFileNameForDanmu(vodName, episodeTitle) {
-  if (!vodName) return "";
-
-  if (!episodeTitle || episodeTitle === '正片' || episodeTitle === '播放') {
-    return vodName;
-  }
-
-  const digits = extractEpisode(episodeTitle);
-  if (digits) {
-    const epNum = parseInt(digits, 10);
-    if (epNum > 0) {
-      if (epNum < 10) {
-        return `${vodName} S01E0${epNum}`;
-      } else {
-        return `${vodName} S01E${epNum}`;
-      }
+// ---- @catpaw/pan detail：分享链接 -> {froms, urls, links} ----
+const __VIDEO_EXT = /\.(mp4|mkv|avi|mov|wmv|flv|ts|m3u8|webm|rmvb|mpg|mpeg|m4v)$/i;
+async function __collectFiles(shareURL, fid, depth, out) {
+  if (depth > 4 || out.length > 500) return out;
+  let list;
+  try { list = await OmniBox.getDriveFileList(shareURL, fid || "0"); }
+  catch (e) { return out; }
+  const files = (list && (list.files || list.list)) || [];
+  for (const f of files) {
+    const name = f.file_name || f.name || "";
+    const id = f.fid || f.file_id || f.id || "";
+    if (!id) continue;
+    const isDir = f.dir === true || f.is_dir === true || f.type === "folder" ||
+      (!__VIDEO_EXT.test(name) && !f.size && !f.file_size);
+    if (isDir && !__VIDEO_EXT.test(name)) {
+      await __collectFiles(shareURL, id, depth + 1, out);
+    } else if (__VIDEO_EXT.test(name) || depth === 0) {
+      out.push({ name: name || id, fid: id });
     }
   }
-
-  return vodName;
+  return out;
 }
-
-function buildScrapedEpisodeName(scrapeData, mapping, originalName) {
-  if (!mapping || mapping.episodeNumber === 0 || (mapping.confidence && mapping.confidence < 0.5)) {
-    return originalName;
+async function __panDetail(shareUrls, inReq, opts) {
+  const urls = __deduplicateShareUrls(
+    Array.isArray(shareUrls) ? shareUrls : [shareUrls]);
+  if (!urls.length) return null;
+  const froms = [], urlGroups = [], links = [];
+  const nameCount = {};
+  for (const shareURL of urls) {
+    let displayName = "网盘";
+    try {
+      const info = await OmniBox.getDriveInfoByShareURL(shareURL);
+      if (info && info.displayName) displayName = info.displayName;
+    } catch (e) { /* 忽略 */ }
+    const files = await __collectFiles(shareURL, "0", 0, []);
+    if (!files.length) continue;
+    nameCount[displayName] = (nameCount[displayName] || 0) + 1;
+    const from = nameCount[displayName] > 1
+      ? displayName + nameCount[displayName] : displayName;
+    froms.push(from);
+    urlGroups.push(files.map((f) =>
+      f.name.replace(/[$#]/g, " ") + "$" + shareURL + "|" + f.fid).join("#"));
+    links.push(shareURL);
   }
-  const prefix = mapping.episodeNumber ? `第${mapping.episodeNumber}集 ` : "";
-  if (mapping.episodeName) {
-    const epName = `${prefix}${mapping.episodeName}`.trim();
-    return epName;
-  }
-  if (scrapeData && Array.isArray(scrapeData.episodes)) {
-    const hit = scrapeData.episodes.find(
-      (ep) => ep.episodeNumber === mapping.episodeNumber && ep.seasonNumber === mapping.seasonNumber
-    );
-    if (hit?.name) {
-      return `${prefix}${hit.name}`.trim();
-    }
-  }
-  return originalName;
+  if (!froms.length) return null;
+  return { froms: froms.join("$$$"), urls: urlGroups.join("$$$"), links };
 }
-
-function buildHistoryEpisode(playId, episodeNumber, episodeName) {
-  if (episodeNumber !== undefined && episodeNumber !== null && episodeNumber !== "") {
-    return `${playId || ""}@@${episodeNumber}`;
+// ---- @catpaw/pan play：inReq.body {flag,id=shareURL|fid} ----
+async function __panPlay(inReq, outResp) {
+  const body = (inReq && inReq.body) || {};
+  const id = String(body.id || body.playId || "");
+  const idx = id.indexOf("|");
+  if (idx < 0) return { parse: 0, urls: [], header: {} };
+  const shareURL = id.slice(0, idx), fid = id.slice(idx + 1).split("|")[0];
+  // OmniBox 宿主 flag 是线路类型（直连/本地代理/服务端代理），
+  // 不是网盘名（夸克/百度）；传网盘名宿主无法识别
+  let routeType = "直连";
+  const flag = String(body.flag || "");
+  for (const r of ["本地代理", "服务端代理", "直连"]) {
+    if (flag.indexOf(r) >= 0) routeType = r;
   }
-  if (episodeName) {
-    return `${playId || ""}@@${episodeName}`;
+  const info = await OmniBox.getDriveVideoPlayInfo(shareURL, fid, routeType);
+  if (!info) return { parse: 0, urls: [], header: {} };
+  // 宿主返回 {url:[{name,url}], header, danmaku}；OmniBox play 期望 urls 数组
+  let urls = [];
+  if (Array.isArray(info.url)) {
+    urls = info.url.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : { name: u.name || "播放", url: u.url });
+  } else if (typeof info.url === "string" && info.url) {
+    urls = [{ name: "播放", url: info.url }];
+  } else if (Array.isArray(info.urls)) {
+    urls = info.urls.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : { name: u.name || "播放", url: u.url });
   }
-  return playId || "";
+  return { parse: 0, urls: urls.filter((u) => u.url),
+    header: info.header || info.headers || {},
+    danmaku: info.danmaku || [] };
 }
-
-/**
- * 发送HTTP请求
- * @param {string} url - 请求URL
- * @param {Object} options - 请求选项
- * @returns {Promise<Object>} 响应数据
- */
-async function request(url, options = {}) {
-  try {
-    const response = await OmniBox.request(url, {
-      method: options.method || "GET",
-      headers: options.headers || jpConfig.headers,
-      timeout: options.timeout || jpConfig.timeout,
-      body: options.body
-    });
-
-    if (response.statusCode !== 200) {
-      throw new Error(`HTTP ${response.statusCode}: ${response.body}`);
-    }
-
-    return JSON.parse(response.body);
-  } catch (error) {
-    logError(`请求失败: ${url}`, error);
-    throw error;
-  }
-}
-
-/**
- * 获取完整图片 URL
- * @param {string} path - 图片路径
- * @returns {string} 完整图片 URL
- */
-const getPicUrl = (path) => {
-  if (!path) return '';
-  if (path.startsWith('http://') || path.startsWith('https://')) {
-    return path;
-  }
-  const normalizedPath = path.startsWith('/') ? path : '/' + path;
-  return `${jpConfig.imgHost}${normalizedPath}`;
+const __panModule = {
+  ua: __UA,
+  init: async () => {},
+  detail: __panDetail,
+  play: __panPlay,
+  proxy: async () => ({ parse: 0, url: "" }),
+  getPanInfos: __getPanInfos,
+  deduplicateShareUrls: __deduplicateShareUrls,
 };
-
-/**
- * 格式化视频列表数据
- * @param {Array} data - 原始数据
- * @returns {Array} 格式化后的列表
- */
-const formatList = (data) => {
-  if (!Array.isArray(data)) {
-    logWarn('formatList 接收到的数据不是数组: ' + typeof data);
-    return [];
-  }
-
-  return data.filter(i => i.id && String(i.id) !== '0').map(i => {
-    const picPath = i.path || i.tvimg || i.tagimg || '';
-    return {
-      vod_id: String(i.id),
-      vod_name: i.title || '未知标题',
-      vod_pic: getPicUrl(picPath),
-      vod_remarks: i.mask || (i.score ? `评分:${i.score}` : '')
+// 其他 @catpaw/* 专用模块：无 OmniBox 等价物，调用时明确报错
+function __stubModule(name) {
+  return new Proxy({}, { get: (t, prop) => {
+    if (prop === "__esModule") return true;
+    return function () {
+      throw new Error("OmniBox 适配层不支持 " + name + "." + String(prop) +
+        "（该站依赖 CatPawOpen 宿主专用模块）");
     };
-  });
-};
-
-/* ============================================================================
- * Netflix 相关功能
- * ============================================================================ */
-
-/**
- * Netflix API 地址映射表
- */
-const netflixApiMap = {
-  hot_movie: 'https://api.zxfmj.com/api/dyTag/tpl1_data?id=70&page=',
-  hot_tv: 'https://api.zxfmj.com/api/dyTag/tpl1_data?id=73&page=',
-  hot_love: 'https://api.zxfmj.com/api/dyTag/tpl2_data?id=74&page=',
-  hot_thriller: 'https://api.zxfmj.com/api/dyTag/tpl2_data?id=76&page=',
-  hot_action: 'https://api.zxfmj.com/api/dyTag/tpl1_data?id=71&page=',
-  top_movie: 'https://api.zxfmj.com/api/dyTag/tpl1_data?id=72&page=',
-  classic_movie: 'https://api.zxfmj.com/api/special/detail?id=134',
-  classic_tv: 'https://api.zxfmj.com/api/special/detail?id=131'
-};
-
-/**
- * 获取 Netflix 分类列表
- * @param {string} subType - 子分类类型
- * @param {number} page - 页码
- * @returns {Object} 列表数据
- */
-const getNetflixList = async (subType, page = 1) => {
-  try {
-    logInfo('获取Netflix列表', { subType, page });
-
-    const url = netflixApiMap[subType];
-    if (!url) {
-      logWarn(`未知的Netflix子类型: ${subType}`);
-      return { list: [], page, pagecount: 1, total: 0 };
-    }
-
-    let fullUrl = url + page;
-    // 经典分类不需要分页参数
-    if (subType.startsWith('classic')) fullUrl = url;
-
-    const res = await request(fullUrl);
-
-    let data = res.data || [];
-    if (!Array.isArray(data) && data.list) data = data.list;
-
-    const list = data.map(item => ({
-      vod_id: (item.id || item._id?.$oid)?.toString() + '@netflix',
-      vod_name: item.title,
-      vod_pic: getPicUrl(item.tvimg || item.path),
-      vod_remarks: (item.mask || '') + (item.score ? ` ⭐${item.score}` : '')
-    }));
-
-    logInfo('Netflix列表获取成功', { count: list.length });
-
-    return {
-      list,
-      page: parseInt(page),
-      pagecount: list.length ? parseInt(page) + 1 : parseInt(page),
-      limit: list.length,
-      total: list.length ? 9999 : 0
-    };
-  } catch (e) {
-    logError('Netflix列表获取失败', e);
-    return { list: [], page: parseInt(page), pagecount: 1, limit: 0, total: 0 };
-  }
-};
-
-/* ============================================================================
- * 首页和分类功能
- * ============================================================================ */
-
-/**
- * 获取首页内容和分类
- * @returns {Object} 分类和筛选数据
- */
-const getHomeContent = async () => {
-  try {
-    logInfo('========== 开始获取首页分类 ==========');
-
-    const res = await request(`${jpConfig.host}/api/v2/settings/homeCategory`);
-
-    if (res.code !== 1) {
-      throw new Error(res.msg || '获取分类失败');
-    }
-
-    OmniBox.log('info', `[荐片APP] 分类数据: ${JSON.stringify({
-      code: res.code,
-      dataLength: res.data?.length
-    })}`);
-
-    const classes = [];
-    const filters = {};
-
-    // 先添加普通分类
-    for (const item of res.data) {
-      if (item.id === 88 || item.id === 99) continue;
-
-      const tid = String(item.id);
-      const tName = categoryMap[tid] || item.name;
-
-      classes.push({ type_id: tid, type_name: tName });
-
-      // 获取该分类的筛选选项
-      try {
-        OmniBox.log('info', `\n[荐片APP] ===== 获取分类[${tName}(${tid})]筛选选项 =====`);
-
-        const filterUrl = `${jpConfig.host}/api/crumb/filterOptions?fcate_pid=${tid}`;
-        OmniBox.log('info', `[荐片APP] 请求URL: ${filterUrl}`);
-
-        const filterRes = await request(filterUrl);
-
-        OmniBox.log('info', `[荐片APP] 响应code: ${filterRes.code}, hasData: ${!!filterRes.data}`);
-
-        if (filterRes.code === 1 && filterRes.data && Array.isArray(filterRes.data)) {
-          OmniBox.log('info', `[荐片APP] 筛选数据keys: ${JSON.stringify(filterRes.data.map(f => f.key))}`);
-
-          const fts = [];
-          const filterData = filterRes.data;
-
-          // 类型筛选
-          const typeFilter = filterData.find(f => f.key === 'type');
-          if (typeFilter && typeFilter.data && Array.isArray(typeFilter.data)) {
-            const options = typeFilter.data
-              .map(t => ({ name: t.name, value: String(t.id) }))  // 改为 name/value
-              .filter(t => t.name !== '全部');
-            options.unshift({ name: '全部', value: '' });
-            fts.push({
-              name: '类型',
-              key: 'type',
-              init: '',  // 添加默认值
-              value: options
-            });
-          }
-
-          // 地区筛选
-          const areaFilter = filterData.find(f => f.key === 'area');
-          if (areaFilter && areaFilter.data && Array.isArray(areaFilter.data)) {
-            const options = areaFilter.data
-              .map(a => ({ name: a.name, value: String(a.id) }))  // 改为 name/value
-              .filter(a => a.name !== '全部');
-            options.unshift({ name: '全部', value: '' });
-            fts.push({
-              name: '地区',
-              key: 'area',
-              init: '',  // 添加默认值
-              value: options
-            });
-          }
-
-          // 年份筛选
-          const yearFilter = filterData.find(f => f.key === 'year');
-          if (yearFilter && yearFilter.data && Array.isArray(yearFilter.data)) {
-            const options = yearFilter.data
-              .map(y => ({ name: y.name, value: String(y.id) }))  // 改为 name/value
-              .filter(y => y.name !== '全部');
-            options.unshift({ name: '全部', value: '' });
-            fts.push({
-              name: '年份',
-              key: 'year',
-              init: '',  // 添加默认值
-              value: options
-            });
-          }
-
-          // 排序筛选
-          const sortFilter = filterData.find(f => f.key === 'sort');
-          if (sortFilter && sortFilter.data && Array.isArray(sortFilter.data)) {
-            const options = sortFilter.data
-              .map(s => ({ name: s.name, value: String(s.id) }))  // 改为 name/value
-              .filter(s => s.name !== '全部');
-            options.unshift({ name: '默认', value: '' });
-            fts.push({
-              name: '排序',
-              key: 'sort',
-              init: '',  // 添加默认值
-              value: options
-            });
-          }
-
-          if (fts.length > 0) {
-            filters[tid] = fts;
-            OmniBox.log('info', `[荐片APP] ✅ 分类[${tName}]筛选项已添加: ${fts.length}个`);
-          }
-        }
-      } catch (e) {
-        OmniBox.log('error', `[荐片APP] ❌ 获取分类[${tName}]筛选失败: ${e.message}`);
-      }
-    }
-
-    // Netflix 分类
-    classes.push({ type_id: 'netflix', type_name: 'Netflix' });
-    filters['netflix'] = [{
-      key: "cateId",
-      name: "Netflix分类",
-      value: [
-        { n: "热播电影", v: "hot_movie" },
-        { n: "热播电视剧", v: "hot_tv" },
-        { n: "热播爱情片", v: "hot_love" },
-        { n: "热播惊悚片", v: "hot_thriller" },
-        { n: "热播动作片", v: "hot_action" },
-        { n: "高分电影", v: "top_movie" },
-        { n: "经典电影", v: "classic_movie" },
-        { n: "经典电视剧", v: "classic_tv" }
-      ]
-    }];
-
-    OmniBox.log('info', `[荐片APP] ========== 首页获取完成 ==========`);
-    OmniBox.log('info', `[荐片APP] 分类数: ${classes.length}, 筛选项数: ${Object.keys(filters).length}`);
-
-    return { class: classes, filters: filters };
-  } catch (e) {
-    OmniBox.log('error', `[荐片APP] ❌ 获取首页失败: ${e.message}`);
-    return { class: [], filters: {} };
-  }
-};
-
-/**
- * 获取首页数据
- */
-async function home(params) {
-  try {
-    logInfo('处理首页请求');
-    const homeData = await getHomeContent();
-    const recommendList = await getRecommendList();
-
-    OmniBox.log('info', `[荐片APP] 首页数据: classes=${homeData.class.length}, filters=${Object.keys(homeData.filters).length}, list=${recommendList.length}`);
-
-    return {
-      class: homeData.class,
-      filters: homeData.filters,
-      list: recommendList
-    };
-  } catch (error) {
-    logError('获取首页数据失败', error);
-    return {
-      class: [],
-      filters: {},
-      list: []
-    };
-  }
+  }});
 }
-
-
-/**
- * 获取分类视频列表
- * @param {string} tid - 分类 ID
- * @param {number} pg - 页码
- * @param {Object} extend - 扩展筛选参数
- * @returns {Object} 视频列表
- */
-const getCategoryList = async (tid, pg = 1, extend = {}) => {
-  try {
-    logInfo('获取分类列表', { tid, pg, extend });
-
-    const params = new URLSearchParams();
-    params.append('fcate_pid', tid);
-    params.append('page', pg);
-    params.append('category_id', extend.type || '');
-    params.append('area', extend.area || '');
-    params.append('year', extend.year || '');
-    params.append('type', '');
-    params.append('sort', extend.sort || '');
-
-    const res = await request(`${jpConfig.host}/api/crumb/list?${params.toString()}`);
-
-    if (res.code !== 1) {
-      throw new Error(res.msg || '获取列表失败');
-    }
-
-    const list = formatList(res.data);
-    const hasMore = list.length >= 15;
-
-    if (list.length > 0) {
-      logInfo('列表首条数据图片', {
-        name: list[0].vod_name,
-        pic: list[0].vod_pic.substring(0, 80) + '...'
-      });
-    }
-
-    logInfo('分类列表获取成功', { count: list.length, page: pg });
-
-    return {
-      list: list,
-      page: parseInt(pg),
-      pagecount: hasMore ? parseInt(pg) + 1 : parseInt(pg),
-      limit: 15
-    };
-  } catch (e) {
-    logError('获取分类列表失败', e);
-    return { list: [], page: pg, pagecount: pg, limit: 15 };
-  }
-};
-
-/**
- * 获取首页推荐视频
- * @returns {Array} 推荐视频列表
- */
-const getRecommendList = async () => {
-  try {
-    logInfo('正在获取首页推荐');
-
-    const res = await request(`${jpConfig.host}/api/dyTag/hand_data?category_id=88`);
-
-    if (res.code !== 1 || !res.data) {
-      logWarn('获取推荐数据失败或为空');
-      return [];
-    }
-
-    let list = [];
-    for (const key in res.data) {
-      if (Array.isArray(res.data[key])) {
-        list = list.concat(res.data[key]);
-      }
-    }
-
-    const formatted = formatList(list);
-
-    if (formatted.length > 0) {
-      logInfo('推荐首条数据图片', {
-        name: formatted[0].vod_name,
-        pic: formatted[0].vod_pic.substring(0, 80) + '...'
-      });
-    }
-
-    logInfo('首页推荐获取成功', { count: formatted.length });
-    return formatted;
-  } catch (e) {
-    logError('获取首页推荐失败', e);
-    return [];
-  }
-};
-
-/**
- * 搜索视频
- * @param {string} wd - 搜索关键词
- * @param {number} pg - 页码
- * @returns {Object} 搜索结果
- */
-const searchVod = async (wd, pg = 1) => {
-  try {
-    logInfo('执行搜索', { keyword: wd, page: pg });
-
-    const params = new URLSearchParams();
-    params.append('keyword', wd);
-    params.append('page', pg);
-
-    const res = await request(`${jpConfig.host}/api/v2/search/videoV2?key=${params.toString()}`);
-
-    if (res.code !== 1) {
-      logWarn('搜索接口返回错误: ' + res.msg);
-      return { list: [], page: pg, pagecount: pg };
-    }
-
-    // 原始格式化
-    let list = formatList(res.data);
-
-    // =========================
-    // 🔍 搜索词二次过滤(核心)
-    // =========================
-    const keyword = String(wd).trim().toLowerCase();
-
-    list = list.filter(item => {
-      const name = (item.vod_name || item.name || item.title || '').toLowerCase();
-      return name.includes(keyword);
-    });
-
-    const hasMore = list.length >= 15;
-
-    logInfo('搜索完成(已过滤)', {
-      keyword: wd,
-      count: list.length
-    });
-
-    return {
-      list,
-      page: parseInt(pg),
-      pagecount: hasMore ? parseInt(pg) + 1 : parseInt(pg)
-    };
-  } catch (e) {
-    logError('搜索失败', e);
-    return { list: [], page: pg, pagecount: pg };
-  }
-};
-
-/* ============================================================================
- * 详情和播放功能
- * ============================================================================ */
-
-/**
- * 检查线路是否需要屏蔽
- * 屏蔽包含 VIP、FTP、常规 关键字的线路
- * @param {string} sourceName - 线路名称
- * @returns {boolean} 是否屏蔽
- */
-const shouldBlockSource = (sourceName) => {
-  if (!sourceName) return false;
-  const name = sourceName.toLowerCase();
-  return name.includes('vip') ||
-    name.includes('ftp') ||
-    name === '常规线路' ||
-    name === '常规';
-};
-
-/**
- * 将旧格式的播放源转换为新格式(vod_play_sources)
- * @param {Array} sourceListSource - 原始播放源列表
- * @param {string} vodId - 视频ID
- * @returns {Array} 新格式的播放源列表
- */
-function convertToPlaySources(sourceListSource, vodId, vodName = "") {
-  const playSources = [];
-
-  if (!sourceListSource || !Array.isArray(sourceListSource)) {
-    return playSources;
-  }
-
-  for (const source of sourceListSource) {
-    // 跳过需要屏蔽的线路
-    if (shouldBlockSource(source.name)) {
-      logInfo(`屏蔽线路: ${source.name}`);
-      continue;
-    }
-
-    if (source.source_list && source.source_list.length > 0) {
-      const episodes = source.source_list.map((item, index) => {
-        const episodeName = item.source_name || `第${index + 1}集`;
-        const fid = `${vodId}#${source.name || "线路"}#${index}`;
-        const safeUrl = encodeURIComponent(item.url || "");
-        const playId = `${safeUrl}|||${encodeMeta({ sid: vodId, fid, v: vodName || "", e: episodeName })}`;
-        return {
-          name: episodeName,
-          playId
-        };
-      });
-
-      playSources.push({
-        name: source.name,
-        episodes: episodes
-      });
-    }
-  }
-
-  return playSources;
-}
-
-/**
- * 嗅探播放页，兜底提取真实视频地址
- */
-const sniffJianpianPlay = async (playUrl) => {
-  if (!playUrl) return null;
-  try {
-    logInfo("尝试嗅探播放页", playUrl);
-    const sniffed = await OmniBox.sniffVideo(playUrl);
-    if (sniffed && sniffed.url) {
-      logInfo("嗅探成功", sniffed.url);
+const __shimModules = { "@catpaw/pan": __panModule };
+// OmniBox 环境未必有 dayjs/tough-cookie/crypto-js/acorn（已证实有的只有
+// axios/cheerio），这四个模块 require 失败时用内置最小实现兜底，
+// 免得豆瓣/厂长/金牌/JJ搜整站加载失败；环境里有真模块时优先用真的。
+function __fallbackModule(name) {
+  if (name === "dayjs") {
+    return function (input) {
+      const d = input ? new Date(input) : new Date();
       return {
-        urls: [{ name: "嗅探线路", url: sniffed.url }],
-        parse: 0,
-        header: sniffed.header || { ...PLAY_HEADERS, "Referer": playUrl }
+        unix: () => Math.floor(d.getTime() / 1000),
+        valueOf: () => d.getTime(),
+        toISOString: () => d.toISOString(),
+        format: () => d.toISOString(),
       };
+    };
+  }
+  if (name === "tough-cookie") {
+    class CookieJar {
+      constructor() { this.__jar = new Map(); }
+      setCookieSync(cookie) {
+        const first = String(cookie || "").split(";")[0];
+        const eq = first.indexOf("=");
+        if (eq < 0) return;
+        const k = first.slice(0, eq).trim();
+        const v = first.slice(eq + 1).trim();
+        if (/max-age\s*=\s*0/i.test(String(cookie))) this.__jar.delete(k);
+        else if (k) this.__jar.set(k, v);
+      }
+      getCookieStringSync() {
+        return [...this.__jar.entries()]
+          .map(([k, v]) => k + "=" + v).join("; ");
+      }
+      async setCookie(cookie) { this.setCookieSync(cookie); }
+      async getCookieString() { return this.getCookieStringSync(); }
     }
-  } catch (error) {
-    logInfo(`嗅探失败: ${error.message}`);
+    return { CookieJar };
+  }
+  if (name === "crypto-js") {
+    const crypto = require("node:crypto");
+    const wrap = (buf) => ({
+      __buf: buf,
+      toString: () => buf.toString("hex"),
+    });
+    const hash = (algo) => (msg) =>
+      wrap(crypto.createHash(algo).update(String(msg)).digest());
+    return {
+      MD5: hash("md5"),
+      SHA1: hash("sha1"),
+      SHA256: hash("sha256"),
+      HmacSHA1: (msg, key) => wrap(crypto.createHmac("sha1", String(key))
+        .update(String(msg)).digest()),
+      HmacSHA256: (msg, key) => wrap(crypto.createHmac("sha256", String(key))
+        .update(String(msg)).digest()),
+      enc: {
+        Base64: { stringify: (w) => w.__buf.toString("base64") },
+        Hex: { stringify: (w) => w.__buf.toString("hex") },
+        Utf8: {
+          stringify: (w) => w.__buf.toString("utf8"),
+          parse: (s) => wrap(Buffer.from(String(s), "utf8")),
+        },
+      },
+    };
+  }
+  if (name === "acorn") {
+    // 只需 JJ搜 用到的 parseExpressionAt 解析字符串字面量
+    return {
+      parseExpressionAt(input, pos) {
+        const s = String(input);
+        let i = pos;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        const quote = s[i];
+        if (quote !== "'" && quote !== '"' && quote !== String.fromCharCode(96))
+          throw new Error("acorn 兜底只支持字符串字面量");
+        let j = i + 1;
+        while (j < s.length) {
+          if (s[j] === "\\") { j += 2; continue; }
+          if (s[j] === quote) { j++; break; }
+          j++;
+        }
+        const literal = s.slice(i, j);
+        const value = Function('"use strict"; return (' + literal + ");")();
+        return { type: "Literal", value, start: i, end: j };
+      },
+    };
   }
   return null;
-};
-
-/**
- * 获取视频详情
- * @param {string} ids - 视频 ID(可能包含 @netflix 后缀)
- * @returns {Object} 详情数据
- */
-const getDetail = async (ids) => {
+}
+function __requireShim(name) {
+  if (__shimModules[name]) return __shimModules[name];
+  if (name.indexOf("@catpaw/") === 0) return __stubModule(name);
   try {
-    logInfo('获取详情', { id: ids });
-
-    // 处理 Netflix 类型的详情(移除 @netflix 后缀)
-    const realId = ids.replace('@netflix', '');
-
-    const res = await request(`${jpConfig.host}/api/video/detailv2?id=${realId}`);
-
-    if (res.code !== 1 || !res.data) {
-      throw new Error(res.msg || '获取详情失败');
-    }
-
-    const v = res.data;
-
-    const picPath = v.tvimg || v.thumbnail || v.path || '';
-    const fullPicUrl = getPicUrl(picPath);
-
-    logInfo('详情图片处理', {
-      original: picPath.substring(0, 50),
-      full: fullPicUrl.substring(0, 80)
-    });
-
-    // 转换为新格式的播放源
-    const vodPlaySources = convertToPlaySources(v.source_list_source, realId, v.title || "");
-
-    // 刮削处理
-    let scrapeData = null;
-    let videoMappings = [];
-    let scrapeType = "";
-    const scrapeCandidates = [];
-    for (const source of vodPlaySources) {
-      for (const ep of source.episodes || []) {
-        const metaPart = (ep.playId || "").split('|||')[1] || "";
-        const meta = decodeMeta(metaPart);
-        const fid = meta?.fid || ep.playId;
-        if (!fid) continue;
-        scrapeCandidates.push({
-          fid,
-          file_id: fid,
-          file_name: ep.name || "正片",
-          name: ep.name || "正片",
-          format_type: "video"
-        });
+    const m = require(name);
+    if (name === "axios") {
+      // CatPawOpen 宿主给 axios.defaults 预置了 httpsAgent，OmniBox 的
+      // 裸 axios 没有；厂长加载时读 defaults.httpsAgent.options 会直接崩
+      const ax = (m && m.default) || m;
+      if (ax) {
+        ax.defaults = ax.defaults || {};
+        if (!ax.defaults.httpsAgent) ax.defaults.httpsAgent = { options: {} };
+        if (!ax.defaults.httpAgent) ax.defaults.httpAgent = { options: {} };
       }
     }
-
-    if (scrapeCandidates.length > 0) {
-      try {
-        const scrapingResult = await OmniBox.processScraping(realId, v.title || "", v.title || "", scrapeCandidates);
-        OmniBox.log("info", `[荐片APP] 刮削处理完成,结果: ${JSON.stringify(scrapingResult || {}).substring(0, 200)}`);
-        const metadata = await OmniBox.getScrapeMetadata(realId);
-        scrapeData = metadata?.scrapeData || null;
-        videoMappings = metadata?.videoMappings || [];
-        scrapeType = metadata?.scrapeType || "";
-      } catch (error) {
-        logError("刮削处理失败", error);
-      }
-    }
-
-    for (const source of vodPlaySources) {
-      for (const ep of source.episodes || []) {
-        const metaPart = (ep.playId || "").split('|||')[1] || "";
-        const meta = decodeMeta(metaPart);
-        const fid = meta?.fid;
-        if (!fid) continue;
-        const mapping = videoMappings.find((m) => m?.fileId === fid);
-        if (!mapping) continue;
-        const oldName = ep.name;
-        const newName = buildScrapedEpisodeName(scrapeData, mapping, oldName);
-        if (newName && newName !== oldName) {
-          ep.name = newName;
-          OmniBox.log("info", `[荐片APP] 应用刮削后源文件名: ${oldName} -> ${newName}`);
-        }
-        meta.e = ep.name;
-        meta.s = mapping.seasonNumber;
-        meta.n = mapping.episodeNumber;
-        ep.playId = `${(ep.playId || "").split('|||')[0]}|||${encodeMeta(meta)}`;
-      }
-
-      const hasEpisodeNumber = (source.episodes || []).some(
-        (ep) => {
-          const metaPart = (ep.playId || "").split('|||')[1] || "";
-          const meta = decodeMeta(metaPart);
-          return meta?.n !== undefined && meta?.n !== null;
-        }
-      );
-      if (hasEpisodeNumber) {
-        source.episodes.sort((a, b) => {
-          const metaA = decodeMeta((a.playId || "").split('|||')[1] || "");
-          const metaB = decodeMeta((b.playId || "").split('|||')[1] || "");
-          const seasonA = metaA?.s || 0;
-          const seasonB = metaB?.s || 0;
-          if (seasonA !== seasonB) return seasonA - seasonB;
-          const episodeA = metaA?.n || 0;
-          const episodeB = metaB?.n || 0;
-          return episodeA - episodeB;
-        });
-      }
-    }
-
-    logInfo('详情获取成功', {
-      name: v.title,
-      pic: fullPicUrl.substring(0, 50) + '...',
-      sourcesCount: vodPlaySources.length
-    });
-
-    return {
-      list: [{
-        vod_id: ids,
-        vod_name: scrapeData?.title || v.title || '未知标题',
-        vod_pic: scrapeData?.posterPath ? `https://image.tmdb.org/t/p/w500${scrapeData.posterPath}` : fullPicUrl,
-        vod_content: scrapeData?.overview || v.description || '',
-        vod_play_sources: vodPlaySources.length > 0 ? vodPlaySources : undefined,
-        vod_remarks: v.mask || (v.score ? `评分:${v.score}` : ''),
-        vod_year: v.year || '',
-        vod_area: v.area || '',
-        vod_actor: v.actors ? v.actors.map(a => a.name).join(' ') : '',
-        vod_douban_score: v.score || ''
-      }]
-    };
+    return m;
   } catch (e) {
-    logError('获取详情失败', e);
-    return { list: [] };
-  }
-};
-
-/**
- * 处理播放请求
- * @param {string} playId - 播放地址
- * @returns {Object} 播放信息
- */
-const handlePlay = async (playId, vodId = "", context = {}) => {
-  try {
-    logInfo('处理播放请求', { url: playId.substring(0, 50) + '...' });
-
-    const from = context?.from || "web";
-    const isWeb = from === "web";
-
-    let rawPlayId = playId;
-    let playMeta = {};
-    let vodName = "";
-    let episodeName = "";
-
-    // 解析透传参数
-    if (rawPlayId && rawPlayId.includes('|||')) {
-      const [mainPlayId, metaB64] = rawPlayId.split('|||');
-      rawPlayId = mainPlayId;
-      playMeta = decodeMeta(metaB64 || "");
-      vodName = playMeta.v || "";
-      episodeName = playMeta.e || "";
-      logInfo(`解析透传信息 - 视频: ${vodName}, 集数: ${episodeName}`);
-    }
-
-    try {
-      rawPlayId = decodeURIComponent(rawPlayId || "");
-    } catch (error) {
-      logInfo(`playId 解码失败，按原值继续: ${error.message}`);
-    }
-
-    const videoIdForScrape = vodId ? String(vodId).replace('@netflix', '') : (playMeta?.sid ? String(playMeta.sid) : "");
-
-    const playInfoPromise = (async () => {
-      const isDirectPlayable = rawPlayId && rawPlayId.match(/\.(m3u8|mp4|flv|avi|mkv|ts)/i);
-      if (isDirectPlayable) {
-        return {
-          urls: [{ name: "直接播放", url: rawPlayId }],
-          parse: 0,
-          header: isWeb ? {} : PLAY_HEADERS
-        };
-      }
-
-      const sniffResult = await sniffJianpianPlay(rawPlayId);
-      if (sniffResult) {
-        if (isWeb) {
-          return {
-            ...sniffResult,
-            header: {}
-          };
-        }
-        return sniffResult;
-      }
-
-      return {
-        urls: [{ name: "播放", url: rawPlayId }],
-        parse: 1,
-        header: isWeb ? {} : PLAY_HEADERS
-      };
-    })();
-
-    const metadataPromise = (async () => {
-      const result = {
-        danmakuList: [],
-        scrapeTitle: "",
-        scrapePic: "",
-        episodeNumber: playMeta?.n ?? null,
-        episodeName: episodeName || ""
-      };
-
-      if (!videoIdForScrape) {
-        logInfo("播放增强链路跳过: videoIdForScrape 为空");
-        return result;
-      }
-
-      try {
-        const metadata = await OmniBox.getScrapeMetadata(videoIdForScrape);
-        if (!metadata || !metadata.scrapeData) {
-          logInfo(`播放增强链路跳过: metadata 不完整, videoId=${videoIdForScrape}`);
-          return result;
-        }
-
-        result.scrapeTitle = metadata.scrapeData.title || "";
-        if (metadata.scrapeData.posterPath) {
-          result.scrapePic = `https://image.tmdb.org/t/p/w500${metadata.scrapeData.posterPath}`;
-        }
-
-        const mappings = Array.isArray(metadata.videoMappings) ? metadata.videoMappings : [];
-        logInfo(`播放增强链路读取元数据成功: videoId=${videoIdForScrape}, mappings=${mappings.length}, scrapeType=${metadata.scrapeType || "unknown"}`);
-        const mapping = mappings.find((m) => m?.fileId === playMeta?.fid);
-        if (mapping) {
-          if (mapping.episodeName) {
-            result.episodeName = buildScrapedEpisodeName(metadata.scrapeData, mapping, result.episodeName || episodeName || "");
-          }
-          if (mapping.episodeNumber !== undefined && mapping.episodeNumber !== null) {
-            result.episodeNumber = mapping.episodeNumber;
-          }
-        } else if (mappings.length > 0) {
-          logInfo(`播放增强链路未命中 mapping: fid=${playMeta?.fid || ""}`);
-        }
-
-        vodName = result.scrapeTitle || vodName;
-        episodeName = result.episodeName || episodeName;
-        const scrapedDanmuFileName = buildFileNameForDanmu(vodName, episodeName);
-        if (scrapedDanmuFileName && typeof OmniBox.getDanmakuByFileName === "function") {
-          const matchedDanmaku = await OmniBox.getDanmakuByFileName(scrapedDanmuFileName);
-          const count = Array.isArray(matchedDanmaku) ? matchedDanmaku.length : 0;
-          logInfo(`播放增强链路弹幕匹配结果: fileName=${scrapedDanmuFileName}, count=${count}`);
-          if (count > 0) {
-            result.danmakuList = matchedDanmaku;
-          }
-        }
-      } catch (error) {
-        logInfo(`读取刮削元数据失败: ${error.message}`);
-      }
-
-      return result;
-    })();
-
-    const [playInfoResult, metadataResult] = await Promise.allSettled([playInfoPromise, metadataPromise]);
-
-    if (playInfoResult.status !== "fulfilled") {
-      throw playInfoResult.reason || new Error("播放主链路失败");
-    }
-
-    const playResult = playInfoResult.value || { urls: [], parse: 0, header: {} };
-
-    let danmakuList = [];
-    let scrapeTitle = "";
-    let scrapePic = "";
-    let episodeNumber = playMeta?.n ?? null;
-    if (metadataResult.status === "fulfilled" && metadataResult.value) {
-      danmakuList = metadataResult.value.danmakuList || [];
-      scrapeTitle = metadataResult.value.scrapeTitle || "";
-      scrapePic = metadataResult.value.scrapePic || "";
-      if (metadataResult.value.episodeNumber !== undefined && metadataResult.value.episodeNumber !== null) {
-        episodeNumber = metadataResult.value.episodeNumber;
-      }
-      episodeName = metadataResult.value.episodeName || episodeName;
-      vodName = scrapeTitle || vodName;
-    } else if (metadataResult.status === "rejected") {
-      logInfo(`播放增强链路失败(不影响播放): ${metadataResult.reason?.message || metadataResult.reason}`);
-    }
-
-    if (videoIdForScrape && context?.sourceId && typeof OmniBox.addPlayHistory === "function") {
-      const historyPayload = {
-        vodId: videoIdForScrape,
-        title: scrapeTitle || vodName || playMeta.v || "荐片视频",
-        pic: scrapePic || "",
-        episode: buildHistoryEpisode(rawPlayId, episodeNumber, episodeName),
-        sourceId: context.sourceId,
-        episodeNumber: episodeNumber,
-        episodeName: episodeName || ""
-      };
-      OmniBox.addPlayHistory(historyPayload)
-        .then((added) => {
-          if (added) {
-            logInfo(`已添加播放记录: ${historyPayload.title}`);
-          } else {
-            logInfo(`播放记录已存在，跳过添加: ${historyPayload.title}`);
-          }
-        })
-        .catch((error) => {
-          logInfo(`添加播放记录失败: ${error.message}`);
-        });
-    } else {
-      logInfo(`跳过播放记录: sourceId=${context?.sourceId || ""}, hasApi=${typeof OmniBox.addPlayHistory === "function"}`);
-    }
-
-    if (danmakuList.length > 0) {
-      playResult.danmaku = danmakuList;
-    }
-
-    return playResult;
-  } catch (e) {
-    logError('处理播放失败', e);
-    return {
-      urls: [],
-      parse: 0,
-      header: {}
-    };
-  }
-};
-
-/* ============================================================================
- * OmniBox 接口实现
- * ============================================================================ */
-
-/**
- * 获取首页数据
- * @param {Object} params - 参数对象
- * @returns {Object} 返回分类列表和推荐视频列表
- */
-async function home(params) {
-  try {
-    logInfo('处理首页请求');
-    const homeData = await getHomeContent();
-    const recommendList = await getRecommendList();
-
-    logInfo('首页数据组装完成', {
-      classCount: homeData.class.length,
-      recommendCount: recommendList.length
-    });
-
-    return {
-      class: homeData.class,
-      filters: homeData.filters,
-      list: recommendList
-    };
-  } catch (error) {
-    logError('获取首页数据失败', error);
-    return {
-      class: [],
-      filters: {},
-      list: []
-    };
+    const fb = __fallbackModule(name);
+    if (fb) return fb;
+    throw e;
   }
 }
 
-/**
- * 获取分类数据
- */
-async function category(params) {
-  try {
-    const categoryId = params.categoryId;
-    const page = params.page || 1;
-    const filters = params.filters || {};
+// ---- server 对象（db/config/prefix/inject） ----
+function __makeServer(meta) {
+  const key = (meta && meta.key) || "site";
+  const envUrls = process.env[key.toUpperCase() + "_URLS"] ||
+    process.env[key.toUpperCase() + "_URL"] || "";
+  const config = {};
+  config[key] = envUrls
+    ? { urls: envUrls.split(",").map((s) => s.trim()).filter(Boolean),
+        url: envUrls.split(",")[0].trim() }
+    : {};
+  return {
+    config,
+    prefix: "/spider/" + key + "/3",
+    db: {
+      getObjectDefault: async (pathKey, def) => {
+        try {
+          const v = await OmniBox.getCache("catpaw:" + key + ":" + pathKey);
+          return v == null ? def : v;
+        } catch (e) { return def; }
+      },
+      // push 是写回（如豆瓣持久化 device），不能空转，否则每次都换新 device
+      push: async (pathKey, val) => {
+        try { await OmniBox.setCache("catpaw:" + key + ":" + pathKey, val, 2592000); }
+        catch (e) { /* 忽略 */ }
+      },
+      setObject: async (pathKey, val) => {
+        try { await OmniBox.setCache("catpaw:" + key + ":" + pathKey, val, 86400); }
+        catch (e) { /* 忽略 */ }
+      },
+    },
+    inject: () => {
+      const chain = { post: () => chain, get: () => chain,
+        payload: () => chain, headers: () => chain,
+        json: () => ({}), statusCode: 200 };
+      return chain;
+    },
+  };
+}
 
-    if (!categoryId) {
-      throw new Error("分类ID不能为空");
-    }
-
-    logInfo(`获取分类数据: categoryId=${categoryId}, page=${page}`);
-
-    // 处理 Netflix 分类
-    if (categoryId === 'netflix') {
-      let subType = filters.cateId || 'hot_movie';
-      const result = await getNetflixList(subType, page);
-
-      // 只在第一页返回筛选选项
-      if (page === 1) {
-        result.filters = [
-          {
-            key: "cateId",
-            name: "Netflix分类",
-            value: [
-              { n: "热播电影", v: "hot_movie" },
-              { n: "热播电视剧", v: "hot_tv" },
-              { n: "热播爱情片", v: "hot_love" },
-              { n: "热播惊悚片", v: "hot_thriller" },
-              { n: "热播动作片", v: "hot_action" },
-              { n: "高分电影", v: "top_movie" },
-              { n: "经典电影", v: "classic_movie" },
-              { n: "经典电视剧", v: "classic_tv" }
-            ]
-          }
-        ];
+// ---- 列表返回归一：保证 {page,pagecount,limit,total,list[]} 形状 ----
+// 豆瓣等站 search/detail 直接 return {}（无此功能），原样透传会让
+// OmniBox 拿到缺 list 的结果；这里统一补齐，extra 字段保留。
+function __alignListResult(result, pg) {
+  const r = result && typeof result === "object" && !Array.isArray(result)
+    ? result : {};
+  if (!Array.isArray(r.list)) r.list = [];
+  if (r.page == null) r.page = pg || 1;
+  if (r.pagecount == null) r.pagecount = r.list.length ? (pg || 1) : 0;
+  if (r.limit == null) r.limit = r.list.length;
+  if (r.total == null) r.total = r.list.length;
+  return r;
+}
+// ---- detail 返回对齐：vod_play_from/url -> vod_play_sources ----
+function __alignDetail(result, reqId) {
+  const r = result && typeof result === "object" && !Array.isArray(result)
+    ? result : {};
+  if (!Array.isArray(r.list)) r.list = [];
+  for (const vod of r.list) {
+    if (!vod || typeof vod !== "object") continue;
+    if (!vod.vod_play_sources) {
+      const froms = String(vod.vod_play_from || "").split("$$$").filter(Boolean);
+      const groups = String(vod.vod_play_url || "").split("$$$");
+      if (froms.length) {
+        vod.vod_play_sources = froms.map((name, i) => ({
+          name,
+          episodes: String(groups[i] || "").split("#").filter(Boolean).map((ep) => {
+            const j = ep.indexOf("$");
+            return j < 0 ? { name: ep, playId: ep }
+              : { name: ep.slice(0, j), playId: ep.slice(j + 1) };
+          }),
+        })).filter((s) => s.episodes.length);
       }
-
-      return result;
     }
-
-    // 处理普通分类
-    const result = await getCategoryList(categoryId, page, filters);
-
+    // PanSou/TG搜² 等网盘站 detail 不带 vod_id、vod_name 靠搜索缓存，
+    // 缓存 miss（重启后直达详情）时为空；补请求 id 与首集名兜底
+    if (vod.vod_id == null || vod.vod_id === "") vod.vod_id = reqId || "";
+    if (!vod.vod_name) {
+      const s0 = Array.isArray(vod.vod_play_sources) && vod.vod_play_sources[0];
+      const ep0 = s0 && Array.isArray(s0.episodes) && s0.episodes[0];
+      vod.vod_name = (ep0 && ep0.name) || (s0 && s0.name) || "详情";
+    }
+  }
+  return r;
+}
+function __alignPlay(result) {
+  if (!result || typeof result !== "object")
+    return { parse: 0, urls: [], header: {} };
+  if (Array.isArray(result.urls) && result.urls.length) {
+    result.urls = result.urls.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : u).filter((u) => u && u.url);
+    if (result.parse == null) result.parse = 0;
+    if (!result.header) result.header = {};
     return result;
-  } catch (error) {
-    logError('获取分类数据失败', error);
-    return {
-      page: 1,
-      pagecount: 0,
-      total: 0,
-      list: []
-    };
   }
+  // CatVod 形状 {parse,url,header} -> OmniBox {urls:[{name,url}],header,parse}
+  let urls = [];
+  if (Array.isArray(result.url)) {
+    urls = result.url.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : { name: u.name || "播放", url: u.url });
+  } else if (typeof result.url === "string" && result.url) {
+    urls = [{ name: "播放", url: result.url }];
+  }
+  return { parse: result.parse != null ? result.parse : 0,
+    urls: urls.filter((u) => u.url),
+    header: result.header || result.headers || {},
+    danmaku: result.danmaku || [] };
 }
 
-/**
- * 获取视频详情
- * @param {Object} params - 参数对象
- *   - videoId: 视频ID(必填)
- * @returns {Object} 返回视频详情
- */
-async function detail(params) {
-  try {
-    const videoId = params.videoId;
-
-    if (!videoId) {
-      throw new Error("视频ID不能为空");
+// ---- 注册捕获 + OmniBox 五函数包装 ----
+function __wrapSite(site) {
+  const handlers = {};
+  const fastify = new Proxy({}, { get: (t, prop) => {
+    if (prop === "log") return console;
+    return (p, h) => { if (typeof p === "string" && typeof h === "function") handlers[p] = h; };
+  }});
+  let registered = null;
+  const server = __makeServer(site && site.meta);
+  async function ensure() {
+    if (!registered) {
+      registered = (async () => {
+        if (site && typeof site.api === "function") await site.api(fastify);
+      })();
     }
-
-    logInfo(`获取视频详情: videoId=${videoId}`);
-
-    return await getDetail(videoId);
-  } catch (error) {
-    logError('获取视频详情失败', error);
-    return {
-      list: []
-    };
+    return registered;
   }
-}
-
-/**
- * 搜索视频
- * @param {Object} params - 参数对象
- *   - keyword: 搜索关键词(必填)
- *   - page: 页码(可选,默认1)
- * @returns {Object} 返回搜索结果
- */
-async function search(params) {
-  try {
-    const keyword = params.keyword || params.wd || "";
-    const page = params.page || 1;
-
-    if (!keyword) {
-      return {
-        page: 1,
-        pagecount: 0,
-        total: 0,
-        list: []
-      };
+  async function call(action, body) {
+    await ensure();
+    const handler = handlers["/" + action];
+    if (!handler) {
+      if (action === "home") return { class: [], list: [] };
+      if (action === "search" || action === "category")
+        return { page: 1, pagecount: 0, limit: 0, total: 0, list: [] };
+      if (action === "detail") return { list: [] };
+      if (action === "play") return { parse: 0, url: "" };
+      throw new Error("站点未注册 /" + action);
     }
-
-    logInfo(`搜索视频: keyword=${keyword}, page=${page}`);
-
-    return await searchVod(keyword, page);
-  } catch (error) {
-    logError('搜索视频失败', error);
-    return {
-      page: 1,
-      pagecount: 0,
-      total: 0,
-      list: []
-    };
-  }
-}
-
-/**
- * 获取播放地址
- * @param {Object} params - 参数对象
- *   - playId: 播放地址ID(必填)
- *   - flag: 播放源标识(可选)
- * @returns {Object} 返回播放地址信息
- */
-async function play(params, context) {
-  try {
-    const playId = params.playId;
-    const vodId = params.vodId || "";
-
-    if (!playId) {
-      throw new Error("播放地址ID不能为空");
+    const inReq = { body: body || {}, server, query: {}, params: {},
+      headers: {} };
+    const outResp = { code: () => outResp, status: () => outResp,
+      header: () => outResp, send: (x) => x };
+    if (handlers["/init"] && !call.__inited) {
+      call.__inited = true;
+      try { await handlers["/init"](inReq, outResp); } catch (e) { /* 忽略 */ }
     }
-
-    logInfo(`获取播放地址: playId=${playId}`);
-
-    return await handlePlay(playId, vodId, context);
-  } catch (error) {
-    logError('获取播放地址失败', error);
-    return {
-      urls: [],
-      parse: 0,
-      header: {}
-    };
+    try {
+      return await handler(inReq, outResp);
+    } catch (e) {
+      // TG搜² 等需配置站点地址的站，未配置时抛裸 TypeError: Invalid URL，
+      // 用户看不懂；换成带环境变量名的提示（key 见文件头注释）
+      if (e && /Invalid URL/.test(String(e.message || e))) {
+        const k = ((site && site.meta && site.meta.key) || "site").toUpperCase();
+        throw new Error("站点地址未配置或无效，可在 OmniBox 环境变量设置 " +
+          k + "_URLS=地址 后重试（原错误：" + e.message + "）");
+      }
+      throw e;
+    }
   }
+  const num = (v, d) => { const n = Number(v); return isFinite(n) && n > 0 ? n : d; };
+  return {
+    home: async (params) => {
+      let r = await call("home", Object.assign({}, params));
+      // 影探 home 返回 list:[]、推荐在 homeVod；空数组也要合并，
+      // 只判 !r.list 会漏掉（立播无 list、影探空 list 两种都要覆盖）
+      if (r && (!Array.isArray(r.list) || !r.list.length) &&
+          handlers["/homeVod"]) {
+        try {
+          const hv = await call("homeVod", Object.assign({}, params));
+          if (hv && hv.list) r.list = hv.list;
+        } catch (e) { /* 忽略 */ }
+      }
+      r = r || { class: [], list: [] };
+      // 搜索型站 home 返回空 class、无 list，OmniBox 打开即空白；
+      // 补占位分类让站点能打开并使用搜索
+      if (!Array.isArray(r.class) || !r.class.length) {
+        r.class = [{ type_id: "__omnibox_search__", type_name: "搜索" }];
+      }
+      if (!Array.isArray(r.list)) r.list = [];
+      return r;
+    },
+    category: async (params) => {
+      params = params || {};
+      const tid = params.categoryId != null ? params.categoryId
+        : params.tid != null ? params.tid
+        : params.type_id != null ? params.type_id
+        : params.id != null ? params.id : "";
+      const pg = num(params.page || params.pg, 1);
+      if (String(tid) === "__omnibox_search__") {
+        return { page: pg, pagecount: 1, limit: 0, total: 0, list: [] };
+      }
+      // 筛选参数宿主可能叫 filters/extend/ext/filter（对象），全认；
+      // 旧版只认前两个且把 filter 覆盖成 true，ext/filter 形式会丢筛选
+      let filters = params.filters || params.extend || params.ext ||
+        (params.filter && typeof params.filter === "object"
+          ? params.filter : {}) || {};
+      if (typeof filters === "string") {
+        try { filters = JSON.parse(filters); } catch (e) { filters = {}; }
+      }
+      if (!filters || typeof filters !== "object" || Array.isArray(filters))
+        filters = {};
+      const r = await call("category", Object.assign({}, params, {
+        id: String(tid), tid: String(tid), categoryId: String(tid),
+        page: pg, pg, filters, extend: filters, ext: filters, filter: true,
+      }));
+      return __alignListResult(r, pg);
+    },
+    detail: async (params) => {
+      params = params || {};
+      let id = params.videoId != null ? params.videoId
+        : params.id != null ? params.id
+        : params.ids != null ? params.ids : "";
+      if (Array.isArray(id)) id = id[0] || "";
+      const r = await call("detail", Object.assign({}, params, {
+        id: String(id), ids: String(id), videoId: String(id),
+      }));
+      return __alignDetail(r, String(id));
+    },
+    search: async (params) => {
+      params = params || {};
+      const wd = params.keyword != null ? params.keyword
+        : params.wd != null ? params.wd : "";
+      const pg = num(params.page || params.pg, 1);
+      await ensure();
+      // 推送站（type 4）没有 /search、/home、/category，只有
+      // detail/play 处理分享链接；OmniBox 里搜链接时合成一条结果，
+      // 点进去走 detail 网盘展开，否则该站在 OmniBox 里完全打不开
+      if (!handlers["/search"] && /^https?:\/\/\S+$/i.test(String(wd).trim())) {
+        const link = String(wd).trim();
+        return { page: 1, pagecount: 1, limit: 1, total: 1, list: [{
+          vod_id: link, vod_name: link, vod_pic: "",
+          vod_remarks: "推送链接",
+        }] };
+      }
+      let r = await call("search", Object.assign({}, params, {
+        wd: String(wd), keyword: String(wd), page: pg, pg,
+      }));
+      r = __alignListResult(r, pg);
+      // CatVod 文件夹分组（vod_tag=folder）OmniBox 不识别，点击进 detail
+      // 会空；展开为各分组的真实结果列表
+      if (Array.isArray(r.list) && r.list.length &&
+          r.list.every((v) => v && v.vod_tag === "folder")) {
+        const merged = [];
+        for (const folder of r.list) {
+          try {
+            const sub = await call("category", {
+              id: String(folder.vod_id), tid: String(folder.vod_id),
+              categoryId: String(folder.vod_id), page: 1, pg: 1,
+            });
+            if (sub && Array.isArray(sub.list)) merged.push(...sub.list);
+          } catch (e) { /* 单组失败不影响其他组 */ }
+        }
+        if (merged.length) r.list = merged;
+      }
+      return r;
+    },
+    play: async (params) => {
+      params = params || {};
+      const id = params.playId != null ? params.playId
+        : params.id != null ? params.id : "";
+      const r = await call("play", Object.assign({}, params, {
+        id: String(id), playId: String(id), flag: params.flag || "",
+      }));
+      return __alignPlay(r);
+    },
+  };
 }
 
-// 导出接口
-module.exports = {
-  home,
-  category,
-  search,
-  detail,
-  play
+// ==================== 原站点脚本（转换后） ====================
+const __site = (() => {
+  const module = { exports: {} };
+  const exports = module.exports;
+const _axios = (() => { const m = __requireShim("axios"); return m && m.default ? m.default : m; })();
+const https = (() => { const m = __requireShim("https"); return m && m.default ? m.default : m; })();
+const http = (() => { const m = __requireShim("http"); return m && m.default ? m.default : m; })();
+var DEFAULT_REQ_TIMEOUT_MS = Number.parseInt(process.env.CATPAW_REQ_TIMEOUT_MS || "20000", 10) || 2e4;
+var req = _axios.create({
+  timeout: DEFAULT_REQ_TIMEOUT_MS,
+  httpsAgent: new https.Agent({ keepAlive: false, rejectUnauthorized: false, maxCachedSessions: 0 }),
+  httpAgent: new http.Agent({ keepAlive: false }),
+  proxy: false
+});
+var req_default = req;
+var jianpianConfig = {
+  host: "https://api.ztcgi.com",
+  headers: {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 9; V2196A Build/PQ3A.190705.08211809; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Mobile Safari/537.36;webank/h5face;webank/1.0;netType:NETWORK_WIFI;appVersion:416;packageName:com.jp3.xg3",
+    "Referer": "https://api.ztcgi.com",
+    "Accept": "application/json"
+  },
+  imgHost: "https://img.ztfgh.com"
 };
+function getClasses() {
+  return [
+    { type_id: "1", type_name: "电影" },
+    { type_id: "2", type_name: "电视剧" },
+    { type_id: "3", type_name: "动漫" },
+    { type_id: "4", type_name: "综艺" }
+  ];
+}
+function normalizeImage(path) {
+  const imagePath = String(path || "").trim();
+  if (!imagePath) return "";
+  if (/^https?:\/\//i.test(imagePath)) return imagePath;
+  if (imagePath.startsWith("//")) return `https:${imagePath}`;
+  return `${jianpianConfig.imgHost}${imagePath.startsWith("/") ? imagePath : `/${imagePath}`}`;
+}
+async function init(_inReq, _outResp) {
+  return {};
+}
+async function home(_inReq, _outResp) {
+  return {
+    class: getClasses()
+  };
+}
+async function category(inReq, _outResp) {
+  const tid = inReq.body.id;
+  const pg = inReq.body.page;
+  let page = pg || 1;
+  if (page == 0) page = 1;
+  try {
+    const url = `${jianpianConfig.host}/api/crumb/list?fcate_pid=${tid}&category_id=&area=&year=&type=&sort=&page=${page}`;
+    const response = await req_default.get(url, { headers: jianpianConfig.headers });
+    const jsonData = response.data;
+    const items = Array.isArray(jsonData.data) ? jsonData.data : [];
+    const videos = items.map((item) => ({
+      vod_id: String(item.id),
+      vod_name: item.title || "",
+      vod_pic: normalizeImage(item.path || ""),
+      vod_remarks: item.mask || ""
+    })).filter((v) => v.vod_id && v.vod_name);
+    const pageNum = parseInt(page, 10) || 1;
+    const hasMore = videos.length > 0;
+    const pagecount = hasMore ? pageNum + 1 : pageNum;
+    const pageSize = Number(jsonData?.per_page || 0) || videos.length || 20;
+    const rawTotal = Number(jsonData?.total || 0);
+    const estimatedTotal = (pageNum - 1) * pageSize + videos.length + (hasMore ? 1 : 0);
+    return {
+      page: pageNum,
+      pagecount,
+      limit: pageSize,
+      total: rawTotal > 0 ? rawTotal : estimatedTotal,
+      list: videos
+    };
+  } catch (error) {
+    return { list: [], page: parseInt(page, 10) || 1, pagecount: 1, limit: 20, total: 0 };
+  }
+}
+async function detail(inReq, _outResp) {
+  const ids = !Array.isArray(inReq.body.id) ? [inReq.body.id] : inReq.body.id;
+  const videos = [];
+  for (const id of ids) {
+    try {
+      const url = `${jianpianConfig.host}/api/video/detailv2?id=${id}`;
+      const response = await req_default.get(url, { headers: jianpianConfig.headers });
+      const res = response.data.data;
+      const vod = {
+        vod_id: String(res.id || id),
+        vod_name: res.title || "",
+        vod_pic: normalizeImage(res.thumbnail || res.path || res.tvimg || ""),
+        type_name: (res.types || []).map((t) => t.name).join("/") || "",
+        vod_year: res.year || "",
+        vod_area: res.area || "",
+        vod_remarks: res.mask || "",
+        vod_actor: (res.actors || []).map((a) => a.name).join("/") || "",
+        vod_director: (res.directors || []).map((d) => d.name).join("/") || "",
+        vod_content: res.description || "",
+        vod_play_from: "",
+        vod_play_url: ""
+      };
+      const sourceBlocks = Array.isArray(res.source_list_source) ? res.source_list_source : [];
+      const playFromList = [];
+      const playUrlList = [];
+      sourceBlocks.forEach((source, sourceIndex) => {
+        const fromName = source.name || source.source_name || `线路${sourceIndex + 1}`;
+        if (fromName === "常规线路") return;
+        const sourceList = Array.isArray(source.source_list) ? source.source_list : [];
+        const episodes = [];
+        sourceList.forEach((item, itemIndex) => {
+          const epName = item.source_name || item.name || `第${itemIndex + 1}集`;
+          const epUrl = item.url || item.play_url || "";
+          if (epUrl) {
+            episodes.push(`${epName}$${epUrl}`);
+          }
+        });
+        if (episodes.length > 0) {
+          playFromList.push(fromName);
+          playUrlList.push(episodes.join("#"));
+        }
+      });
+      vod.vod_play_from = playFromList.join("$$$");
+      vod.vod_play_url = playUrlList.join("$$$");
+      videos.push(vod);
+    } catch (error) {
+    }
+  }
+  return { list: videos };
+}
+async function play(inReq, _outResp) {
+  const id = inReq.body.id;
+  const playUrl = id.startsWith("//") ? `https:${id}` : id;
+  if (playUrl.includes(".m3u8") || playUrl.includes(".mp4")) {
+    return {
+      parse: 0,
+      url: playUrl,
+      header: jianpianConfig.headers
+    };
+  }
+  return {
+    parse: 1,
+    url: playUrl
+  };
+}
+async function search(inReq, _outResp) {
+  const pg = inReq.body.page;
+  const wd = inReq.body.wd;
+  let page = pg || 1;
+  if (page == 0) page = 1;
+  try {
+    const url = `${jianpianConfig.host}/api/v2/search/videoV2?key=${encodeURIComponent(wd)}&category_id=88&page=${page}&pageSize=20`;
+    const response = await req_default.get(url, { headers: jianpianConfig.headers });
+    const jsonData = response.data;
+    const items = Array.isArray(jsonData.data) ? jsonData.data : [];
+    const videos = items.map((item) => ({
+      vod_id: String(item.id),
+      vod_name: item.title || "",
+      vod_pic: normalizeImage(item.thumbnail || item.path || ""),
+      vod_remarks: item.mask || ""
+    })).filter((v) => v.vod_id && v.vod_name);
+    const total = jsonData.total || 0;
+    return {
+      page: parseInt(page),
+      pagecount: videos.length > 0 ? parseInt(page) + 1 : parseInt(page),
+      total,
+      list: videos
+    };
+  } catch (error) {
+    return { list: [], page: parseInt(page), pagecount: 1 };
+  }
+}
+async function test(inReq, outResp) {
+  try {
+    const prefix = inReq.server.prefix;
+    const dataResult = {};
+    let resp = await inReq.server.inject().post(`${prefix}/init`);
+    dataResult.init = resp.json();
+    resp = await inReq.server.inject().post(`${prefix}/home`);
+    dataResult.home = resp.json();
+    if (dataResult.home.class.length > 0) {
+      resp = await inReq.server.inject().post(`${prefix}/category`).payload({
+        id: dataResult.home.class[0].type_id,
+        page: 1
+      });
+      dataResult.category = resp.json();
+      if (dataResult.category.list.length > 0) {
+        resp = await inReq.server.inject().post(`${prefix}/detail`).payload({
+          id: dataResult.category.list[0].vod_id
+        });
+        dataResult.detail = resp.json();
+        if (dataResult.detail.list && dataResult.detail.list.length > 0) {
+          dataResult.play = [];
+          for (const vod of dataResult.detail.list) {
+            const flags = vod.vod_play_from.split("$$$");
+            const ids = vod.vod_play_url.split("$$$");
+            for (let j = 0; j < flags.length; j++) {
+              const flag = flags[j];
+              const urls = ids[j].split("#");
+              for (let i = 0; i < urls.length && i < 2; i++) {
+                resp = await inReq.server.inject().post(`${prefix}/play`).payload({
+                  flag,
+                  id: urls[i].split("$")[1]
+                });
+                dataResult.play.push(resp.json());
+              }
+            }
+          }
+        }
+      }
+    }
+    resp = await inReq.server.inject().post(`${prefix}/search`).payload({
+      wd: "爱",
+      page: 1
+    });
+    dataResult.search = resp.json();
+    return dataResult;
+  } catch (err) {
+    outResp.code(500);
+    return { err: err.message, tip: "check debug console output" };
+  }
+}
+var jianpian_default = {
+  meta: {
+    key: "jianpian",
+    name: "荐片",
+    type: 3
+  },
+  api: async (fastify) => {
+    fastify.post("/init", init);
+    fastify.post("/home", home);
+    fastify.post("/category", category);
+    fastify.post("/detail", detail);
+    fastify.post("/play", play);
+    fastify.post("/search", search);
+    fastify.get("/test", test);
+  }
+};
+module.exports = jianpian_default;
+  return module.exports;
+})();
 
-// 使用 OmniBox runner
-const runner = require("spider_runner");
+module.exports = __wrapSite(__site);
 runner.run(module.exports);

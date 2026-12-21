@@ -1,2284 +1,1784 @@
 // @name 多多
 // @author
-// @description 刮削：支持，弹幕：支持，播放记录：支持
+// @description OmniBox 影视源（key: duoduo）
 // @dependencies: axios, cheerio
-// @version 1.0.4
-// @downloadURL https://gh-proxy.org/https://github.com/Silent1566/OmniBox-Spider/raw/refs/heads/main/影视/网盘/多多.js
-
-// 引入 OmniBox SDK
-const OmniBox = require("omnibox_sdk");
-// 引入 cheerio(用于 HTML 解析)
-let cheerio;
-try {
-  cheerio = require("cheerio");
-} catch (error) {
-  throw new Error("cheerio 模块未找到,请先安装:npm install cheerio");
-}
-const fs = require("fs");
-
-// ==================== 配置区域 ====================
-// 网站地址(可以通过环境变量配置,支持多个域名用;分割)
-const WEB_SITE_CONFIG = process.env.WEB_SITE_DUODUO || "https://tv.yydsys.top;https://tv.214521.xyz;https://tv.yydsys.cc;https://yydsys.de5.net;https://duo.hidns.vip";
-const WEB_SITES = WEB_SITE_CONFIG.split(';').map(url => url.trim()).filter(url => url);
-// 读取环境变量:支持多个网盘类型,用分号分割
-const DRIVE_TYPE_CONFIG = (process.env.DRIVE_TYPE_CONFIG || "quark;uc").split(';').map(t => t.trim()).filter(t => t);
-// 读取环境变量:线路名称和顺序,用分号分割
-const SOURCE_NAMES_CONFIG = (process.env.SOURCE_NAMES_CONFIG || "本地代理;服务端代理;直连").split(';').map(s => s.trim()).filter(s => s);
-// ==================== 配置区域结束 ====================
-
-if (WEB_SITES.length === 0) {
-  throw new Error("WEB_SITE 配置不能为空");
-}
-
-OmniBox.log("info", `配置了 ${WEB_SITES.length} 个域名: ${WEB_SITES.join(', ')}`);
+// @version 1.0.0
+// @downloadURL https://gh-proxy.org/https://github.com/wxnlq/OmniBox-Spider/raw/refs/heads/main/影视/移植/多多[网盘].js
 
 /**
- * 带容灾的请求函数
+ * 多多（key: duoduo）
+ * OmniBox JavaScript 源：新建 JavaScript 类型源后整文件贴入。
+ * 由 tools/gen-omnibox-from-vendor.js 从 vendor/spiders/多多.js 生成，改站请改 vendor 原文件后重新生成。
+ * 可选环境变量：DUODUO_URLS=地址1,地址2（覆盖站点默认地址）
  */
-async function requestWithFailover(path, options = {}) {
-  let lastError = null;
+"use strict";
 
-  for (let i = 0; i < WEB_SITES.length; i++) {
-    const baseUrl = removeTrailingSlash(WEB_SITES[i]);
-    const fullUrl = path.startsWith('http') ? path : baseUrl + path;
+// ==================== OmniBox 适配层（生成器内嵌，勿手改） ====================
+const OmniBox = require("omnibox_sdk");
+const runner = require("spider_runner");
 
+const __UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) " +
+  "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1";
+
+// ---- 网盘识别（getPanInfos 兼容形状：{key,name,pic,validator}） ----
+const __PAN_DEFS = [
+  ["quark", "夸克", /pan\.quark\.cn/i],
+  ["uc", "UC", /drive\.uc\.cn/i],
+  ["baidu", "百度", /pan\.baidu\.com/i],
+  ["115", "115", /(?:115\.com|anxia\.com)/i],
+  ["123", "123", /123(?:pan|684|865|912|pan\.cn)/i],
+  ["tianyi", "天翼", /cloud\.189\.cn/i],
+  ["yidong", "移动", /(?:yun\.139\.com|caiyun)/i],
+  ["guangyapan", "光鸭", /guangya/i],
+  ["xunlei", "迅雷", /pan\.xunlei\.com/i],
+  ["ali", "阿里", /(?:aliyundrive|alipan)\.com/i],
+];
+function __getPanInfos() {
+  return __PAN_DEFS.map(([key, name, re]) => ({
+    key, name, pic: "",
+    validator: (link) => typeof link === "string" && re.test(link),
+  }));
+}
+function __deduplicateShareUrls(urls) {
+  return [...new Set((urls || []).filter(Boolean))];
+}
+
+// ---- @catpaw/pan detail：分享链接 -> {froms, urls, links} ----
+const __VIDEO_EXT = /\.(mp4|mkv|avi|mov|wmv|flv|ts|m3u8|webm|rmvb|mpg|mpeg|m4v)$/i;
+async function __collectFiles(shareURL, fid, depth, out) {
+  if (depth > 4 || out.length > 500) return out;
+  let list;
+  try { list = await OmniBox.getDriveFileList(shareURL, fid || "0"); }
+  catch (e) { return out; }
+  const files = (list && (list.files || list.list)) || [];
+  for (const f of files) {
+    const name = f.file_name || f.name || "";
+    const id = f.fid || f.file_id || f.id || "";
+    if (!id) continue;
+    const isDir = f.dir === true || f.is_dir === true || f.type === "folder" ||
+      (!__VIDEO_EXT.test(name) && !f.size && !f.file_size);
+    if (isDir && !__VIDEO_EXT.test(name)) {
+      await __collectFiles(shareURL, id, depth + 1, out);
+    } else if (__VIDEO_EXT.test(name) || depth === 0) {
+      out.push({ name: name || id, fid: id });
+    }
+  }
+  return out;
+}
+async function __panDetail(shareUrls, inReq, opts) {
+  const urls = __deduplicateShareUrls(
+    Array.isArray(shareUrls) ? shareUrls : [shareUrls]);
+  if (!urls.length) return null;
+  const froms = [], urlGroups = [], links = [];
+  const nameCount = {};
+  for (const shareURL of urls) {
+    let displayName = "网盘";
     try {
-      OmniBox.log("info", `尝试请求域名 ${i + 1}/${WEB_SITES.length}: ${fullUrl}`);
-
-      const response = await OmniBox.request(fullUrl, {
-        method: "GET",
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      const info = await OmniBox.getDriveInfoByShareURL(shareURL);
+      if (info && info.displayName) displayName = info.displayName;
+    } catch (e) { /* 忽略 */ }
+    const files = await __collectFiles(shareURL, "0", 0, []);
+    if (!files.length) continue;
+    nameCount[displayName] = (nameCount[displayName] || 0) + 1;
+    const from = nameCount[displayName] > 1
+      ? displayName + nameCount[displayName] : displayName;
+    froms.push(from);
+    urlGroups.push(files.map((f) =>
+      f.name.replace(/[$#]/g, " ") + "$" + shareURL + "|" + f.fid).join("#"));
+    links.push(shareURL);
+  }
+  if (!froms.length) return null;
+  return { froms: froms.join("$$$"), urls: urlGroups.join("$$$"), links };
+}
+// ---- @catpaw/pan play：inReq.body {flag,id=shareURL|fid} ----
+async function __panPlay(inReq, outResp) {
+  const body = (inReq && inReq.body) || {};
+  const id = String(body.id || body.playId || "");
+  const idx = id.indexOf("|");
+  if (idx < 0) return { parse: 0, urls: [], header: {} };
+  const shareURL = id.slice(0, idx), fid = id.slice(idx + 1).split("|")[0];
+  // OmniBox 宿主 flag 是线路类型（直连/本地代理/服务端代理），
+  // 不是网盘名（夸克/百度）；传网盘名宿主无法识别
+  let routeType = "直连";
+  const flag = String(body.flag || "");
+  for (const r of ["本地代理", "服务端代理", "直连"]) {
+    if (flag.indexOf(r) >= 0) routeType = r;
+  }
+  const info = await OmniBox.getDriveVideoPlayInfo(shareURL, fid, routeType);
+  if (!info) return { parse: 0, urls: [], header: {} };
+  // 宿主返回 {url:[{name,url}], header, danmaku}；OmniBox play 期望 urls 数组
+  let urls = [];
+  if (Array.isArray(info.url)) {
+    urls = info.url.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : { name: u.name || "播放", url: u.url });
+  } else if (typeof info.url === "string" && info.url) {
+    urls = [{ name: "播放", url: info.url }];
+  } else if (Array.isArray(info.urls)) {
+    urls = info.urls.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : { name: u.name || "播放", url: u.url });
+  }
+  return { parse: 0, urls: urls.filter((u) => u.url),
+    header: info.header || info.headers || {},
+    danmaku: info.danmaku || [] };
+}
+const __panModule = {
+  ua: __UA,
+  init: async () => {},
+  detail: __panDetail,
+  play: __panPlay,
+  proxy: async () => ({ parse: 0, url: "" }),
+  getPanInfos: __getPanInfos,
+  deduplicateShareUrls: __deduplicateShareUrls,
+};
+// 其他 @catpaw/* 专用模块：无 OmniBox 等价物，调用时明确报错
+function __stubModule(name) {
+  return new Proxy({}, { get: (t, prop) => {
+    if (prop === "__esModule") return true;
+    return function () {
+      throw new Error("OmniBox 适配层不支持 " + name + "." + String(prop) +
+        "（该站依赖 CatPawOpen 宿主专用模块）");
+    };
+  }});
+}
+const __shimModules = { "@catpaw/pan": __panModule };
+// OmniBox 环境未必有 dayjs/tough-cookie/crypto-js/acorn（已证实有的只有
+// axios/cheerio），这四个模块 require 失败时用内置最小实现兜底，
+// 免得豆瓣/厂长/金牌/JJ搜整站加载失败；环境里有真模块时优先用真的。
+function __fallbackModule(name) {
+  if (name === "dayjs") {
+    return function (input) {
+      const d = input ? new Date(input) : new Date();
+      return {
+        unix: () => Math.floor(d.getTime() / 1000),
+        valueOf: () => d.getTime(),
+        toISOString: () => d.toISOString(),
+        format: () => d.toISOString(),
+      };
+    };
+  }
+  if (name === "tough-cookie") {
+    class CookieJar {
+      constructor() { this.__jar = new Map(); }
+      setCookieSync(cookie) {
+        const first = String(cookie || "").split(";")[0];
+        const eq = first.indexOf("=");
+        if (eq < 0) return;
+        const k = first.slice(0, eq).trim();
+        const v = first.slice(eq + 1).trim();
+        if (/max-age\s*=\s*0/i.test(String(cookie))) this.__jar.delete(k);
+        else if (k) this.__jar.set(k, v);
+      }
+      getCookieStringSync() {
+        return [...this.__jar.entries()]
+          .map(([k, v]) => k + "=" + v).join("; ");
+      }
+      async setCookie(cookie) { this.setCookieSync(cookie); }
+      async getCookieString() { return this.getCookieStringSync(); }
+    }
+    return { CookieJar };
+  }
+  if (name === "crypto-js") {
+    const crypto = require("node:crypto");
+    const wrap = (buf) => ({
+      __buf: buf,
+      toString: () => buf.toString("hex"),
+    });
+    const hash = (algo) => (msg) =>
+      wrap(crypto.createHash(algo).update(String(msg)).digest());
+    return {
+      MD5: hash("md5"),
+      SHA1: hash("sha1"),
+      SHA256: hash("sha256"),
+      HmacSHA1: (msg, key) => wrap(crypto.createHmac("sha1", String(key))
+        .update(String(msg)).digest()),
+      HmacSHA256: (msg, key) => wrap(crypto.createHmac("sha256", String(key))
+        .update(String(msg)).digest()),
+      enc: {
+        Base64: { stringify: (w) => w.__buf.toString("base64") },
+        Hex: { stringify: (w) => w.__buf.toString("hex") },
+        Utf8: {
+          stringify: (w) => w.__buf.toString("utf8"),
+          parse: (s) => wrap(Buffer.from(String(s), "utf8")),
         },
-        ...options,
-      });
-
-      if (response.statusCode === 200 && response.body) {
-        OmniBox.log("info", `域名 ${baseUrl} 请求成功`);
-        return { response, baseUrl };
-      } else {
-        OmniBox.log("warn", `域名 ${baseUrl} 返回非200状态码: ${response.statusCode}`);
-        lastError = new Error(`HTTP ${response.statusCode}`);
-      }
-    } catch (error) {
-      OmniBox.log("warn", `域名 ${baseUrl} 请求失败: ${error.message}`);
-      lastError = error;
-
-      if (i < WEB_SITES.length - 1) {
-        continue;
-      }
-    }
+      },
+    };
   }
-
-  throw lastError || new Error("所有域名请求均失败");
-}
-
-function getBaseUrl() {
-  return removeTrailingSlash(WEB_SITES[0]);
-}
-
-function removeTrailingSlash(url) {
-  if (!url) return "";
-  return url.replace(/\/+$/, "");
-}
-
-// ==================== 自动筛选提取 ====================
-const FILTER_KEY_NAME_MAP = {
-  class: "类型",
-  area: "地区",
-  lang: "语言",
-  year: "年份",
-  letter: "字母",
-  by: "排序",
-  sort: "排序",
-  id: "分类"
-};
-
-let autoFiltersCache = {
-  data: null,
-  expiresAt: 0,
-};
-
-function normalizeFilterValueItem(item) {
-  if (!item) return null;
-  const name = String(item.n || item.name || "").trim();
-  const value = String(item.v ?? item.value ?? "").trim();
-  if (!name && !value) return null;
-  return { name, value };
-}
-
-function normalizeFilterGroup(group) {
-  if (!group) return null;
-  const key = String(group.key || "").trim();
-  const name = String(group.n || group.name || "").trim();
-  const valuesRaw = Array.isArray(group.v) ? group.v : (Array.isArray(group.value) ? group.value : []);
-  const values = valuesRaw.map(normalizeFilterValueItem).filter(Boolean);
-  if (!key || values.length === 0) return null;
-
-  return {
-    key,
-    name: name || FILTER_KEY_NAME_MAP[key] || key,
-    init: String(group.init ?? ""),
-    value: values,
-  };
-}
-
-function extractFilterKeyFromHref(href = "") {
-  if (!href) return null;
-  for (const key of Object.keys(FILTER_KEY_NAME_MAP)) {
-    if (href.includes(`${key}/`)) {
-      return key;
-    }
-  }
-  if (href.includes("id/")) {
-    return "id";
+  if (name === "acorn") {
+    // 只需 JJ搜 用到的 parseExpressionAt 解析字符串字面量
+    return {
+      parseExpressionAt(input, pos) {
+        const s = String(input);
+        let i = pos;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        const quote = s[i];
+        if (quote !== "'" && quote !== '"' && quote !== String.fromCharCode(96))
+          throw new Error("acorn 兜底只支持字符串字面量");
+        let j = i + 1;
+        while (j < s.length) {
+          if (s[j] === "\\") { j += 2; continue; }
+          if (s[j] === quote) { j++; break; }
+          j++;
+        }
+        const literal = s.slice(i, j);
+        const value = Function('"use strict"; return (' + literal + ");")();
+        return { type: "Literal", value, start: i, end: j };
+      },
+    };
   }
   return null;
 }
-
-function extractFilterValueFromHref(href = "", key = "") {
-  if (!href || !key) return "";
-  const marker = `${key}/`;
-  const idx = href.indexOf(marker);
-  if (idx < 0) return "";
-  const rest = href.substring(idx + marker.length);
-  return decodeURIComponent((rest.split('/')[0] || "").split('.')[0] || "");
-}
-
-function parseFiltersFromHtml(html = "") {
-  if (!html) return [];
-  const $ = cheerio.load(html);
-  const groups = [];
-
-  const libraryBoxes = $(".library-box.scroll-box").slice(1);
-  libraryBoxes.each((_, element) => {
-    const links = $(element).find(".library-list a");
-    if (!links || links.length === 0) return;
-
-    const firstHref = links.first().attr("href") || "";
-    const key = extractFilterKeyFromHref(firstHref);
-    if (!key) return;
-
-    const values = [{ name: "全部", value: "" }];
-    const dedupe = new Set(["__ALL__"]);
-
-    links.each((__, a) => {
-      const href = $(a).attr("href") || "";
-      if (!href) return;
-      const value = extractFilterValueFromHref(href, key);
-      const name = ($(a).text() || "").trim();
-      const dedupeKey = `${name}::${value}`;
-      if (!name && !value) return;
-      if (dedupe.has(dedupeKey)) return;
-      dedupe.add(dedupeKey);
-      values.push({ name, value });
-    });
-
-    if (values.length > 1) {
-      groups.push({
-        key,
-        name: FILTER_KEY_NAME_MAP[key] || key,
-        init: "",
-        value: values,
-      });
-    }
-  });
-
-  return groups;
-}
-
-async function getAutoFiltersByCategory(categoryId) {
-  if (!categoryId) return [];
+function __requireShim(name) {
+  if (__shimModules[name]) return __shimModules[name];
+  if (name.indexOf("@catpaw/") === 0) return __stubModule(name);
   try {
-    const path = `/index.php/vod/show/id/${categoryId}.html`;
-    const { response } = await requestWithFailover(path);
-    if (response.statusCode !== 200 || !response.body) {
-      return [];
-    }
-    return parseFiltersFromHtml(response.body);
-  } catch (error) {
-    OmniBox.log("warn", `自动提取分类筛选失败: categoryId=${categoryId}, err=${error.message}`);
-    return [];
-  }
-}
-
-function normalizeStaticFilters(rawFilters) {
-  const result = {};
-  if (!rawFilters || typeof rawFilters !== "object") return result;
-
-  for (const typeId of Object.keys(rawFilters)) {
-    const groups = Array.isArray(rawFilters[typeId]) ? rawFilters[typeId] : [];
-    const normalizedGroups = groups.map(normalizeFilterGroup).filter(Boolean);
-    if (normalizedGroups.length > 0) {
-      result[typeId] = normalizedGroups;
-    }
-  }
-  return result;
-}
-
-async function getPreferredFilters(classes = []) {
-  const now = Date.now();
-  if (autoFiltersCache.data && now < autoFiltersCache.expiresAt) {
-    return autoFiltersCache.data;
-  }
-
-  const staticFilters = normalizeStaticFilters(await getDynamicFilters());
-
-  let merged = staticFilters;
-
-  // 静态配置为空时才执行自动抓取
-  if (Object.keys(staticFilters).length === 0) {
-    const autoFilters = {};
-    for (const cls of classes) {
-      const typeId = String(cls?.type_id || "").trim();
-      if (!typeId) continue;
-      const groups = await getAutoFiltersByCategory(typeId);
-      if (groups.length > 0) {
-        autoFilters[typeId] = groups;
+    const m = require(name);
+    if (name === "axios") {
+      // CatPawOpen 宿主给 axios.defaults 预置了 httpsAgent，OmniBox 的
+      // 裸 axios 没有；厂长加载时读 defaults.httpsAgent.options 会直接崩
+      const ax = (m && m.default) || m;
+      if (ax) {
+        ax.defaults = ax.defaults || {};
+        if (!ax.defaults.httpsAgent) ax.defaults.httpsAgent = { options: {} };
+        if (!ax.defaults.httpAgent) ax.defaults.httpAgent = { options: {} };
       }
     }
-
-    if (Object.keys(autoFilters).length > 0) {
-      OmniBox.log("info", `静态配置为空，自动提取筛选成功: ${Object.keys(autoFilters).length} 个分类`);
-      merged = autoFilters;
-    } else {
-      OmniBox.log("warn", "静态配置和自动提取筛选均为空");
-    }
-  } else {
-    OmniBox.log("info", `使用静态配置筛选: ${Object.keys(staticFilters).length} 个分类`);
+    return m;
+  } catch (e) {
+    const fb = __fallbackModule(name);
+    if (fb) return fb;
+    throw e;
   }
+}
 
-  autoFiltersCache = {
-    data: merged,
-    expiresAt: now + 10 * 60 * 1000,
+// ---- server 对象（db/config/prefix/inject） ----
+function __makeServer(meta) {
+  const key = (meta && meta.key) || "site";
+  const envUrls = process.env[key.toUpperCase() + "_URLS"] ||
+    process.env[key.toUpperCase() + "_URL"] || "";
+  const config = {};
+  config[key] = envUrls
+    ? { urls: envUrls.split(",").map((s) => s.trim()).filter(Boolean),
+        url: envUrls.split(",")[0].trim() }
+    : {};
+  return {
+    config,
+    prefix: "/spider/" + key + "/3",
+    db: {
+      getObjectDefault: async (pathKey, def) => {
+        try {
+          const v = await OmniBox.getCache("catpaw:" + key + ":" + pathKey);
+          return v == null ? def : v;
+        } catch (e) { return def; }
+      },
+      // push 是写回（如豆瓣持久化 device），不能空转，否则每次都换新 device
+      push: async (pathKey, val) => {
+        try { await OmniBox.setCache("catpaw:" + key + ":" + pathKey, val, 2592000); }
+        catch (e) { /* 忽略 */ }
+      },
+      setObject: async (pathKey, val) => {
+        try { await OmniBox.setCache("catpaw:" + key + ":" + pathKey, val, 86400); }
+        catch (e) { /* 忽略 */ }
+      },
+    },
+    inject: () => {
+      const chain = { post: () => chain, get: () => chain,
+        payload: () => chain, headers: () => chain,
+        json: () => ({}), statusCode: 200 };
+      return chain;
+    },
   };
-
-  return merged;
 }
 
-function isVideoFile(file) {
-  if (!file || !file.file_name) {
-    return false;
-  }
-
-  const fileName = file.file_name.toLowerCase();
-  const videoExtensions = [".mp4", ".mkv", ".avi", ".flv", ".mov", ".wmv", ".m3u8", ".ts", ".webm", ".m4v"];
-
-  for (const ext of videoExtensions) {
-    if (fileName.endsWith(ext)) {
-      return true;
-    }
-  }
-
-  if (file.format_type) {
-    const formatType = String(file.format_type).toLowerCase();
-    if (formatType.includes("video") || formatType.includes("mpeg") || formatType.includes("h264")) {
-      return true;
-    }
-  }
-
-  return false;
+// ---- 列表返回归一：保证 {page,pagecount,limit,total,list[]} 形状 ----
+// 豆瓣等站 search/detail 直接 return {}（无此功能），原样透传会让
+// OmniBox 拿到缺 list 的结果；这里统一补齐，extra 字段保留。
+function __alignListResult(result, pg) {
+  const r = result && typeof result === "object" && !Array.isArray(result)
+    ? result : {};
+  if (!Array.isArray(r.list)) r.list = [];
+  if (r.page == null) r.page = pg || 1;
+  if (r.pagecount == null) r.pagecount = r.list.length ? (pg || 1) : 0;
+  if (r.limit == null) r.limit = r.list.length;
+  if (r.total == null) r.total = r.list.length;
+  return r;
 }
-
-async function getAllVideoFiles(shareURL, files, errors = []) {
-  if (!files || !Array.isArray(files)) {
-    return [];
-  }
-
-  const tasks = files.map(async (file) => {
-    if (file.file && isVideoFile(file)) {
-      return [file];
-    } else if (file.dir) {
-      const startTime = performance.now();
-
-      try {
-        const subFileList = await OmniBox.getDriveFileList(shareURL, file.fid);
-        const endTime = performance.now();
-        const duration = (endTime - startTime).toFixed(2);
-
-        OmniBox.log("info", `获取目录 [${file.name || file.fid}] 耗时: ${duration}ms`);
-
-        if (subFileList?.files && Array.isArray(subFileList.files)) {
-          return await getAllVideoFiles(shareURL, subFileList.files, errors);
-        }
-        return [];
-      } catch (error) {
-        const endTime = performance.now();
-        const duration = (endTime - startTime).toFixed(2);
-
-        const errorInfo = {
-          path: file.name || file.fid,
-          fid: file.fid,
-          message: error.message,
-          duration: `${duration}ms`,
-          timestamp: new Date().toISOString()
-        };
-        errors.push(errorInfo);
-        OmniBox.log("warn", `获取子目录失败 [${file.name || file.fid}] 耗时: ${duration}ms, 错误: ${error.message}`);
-        return [];
+// ---- detail 返回对齐：vod_play_from/url -> vod_play_sources ----
+function __alignDetail(result, reqId) {
+  const r = result && typeof result === "object" && !Array.isArray(result)
+    ? result : {};
+  if (!Array.isArray(r.list)) r.list = [];
+  for (const vod of r.list) {
+    if (!vod || typeof vod !== "object") continue;
+    if (!vod.vod_play_sources) {
+      const froms = String(vod.vod_play_from || "").split("$$$").filter(Boolean);
+      const groups = String(vod.vod_play_url || "").split("$$$");
+      if (froms.length) {
+        vod.vod_play_sources = froms.map((name, i) => ({
+          name,
+          episodes: String(groups[i] || "").split("#").filter(Boolean).map((ep) => {
+            const j = ep.indexOf("$");
+            return j < 0 ? { name: ep, playId: ep }
+              : { name: ep.slice(0, j), playId: ep.slice(j + 1) };
+          }),
+        })).filter((s) => s.episodes.length);
       }
     }
-    return [];
-  });
-
-  const results = await Promise.all(tasks);
-  return results.flat();
+    // PanSou/TG搜² 等网盘站 detail 不带 vod_id、vod_name 靠搜索缓存，
+    // 缓存 miss（重启后直达详情）时为空；补请求 id 与首集名兜底
+    if (vod.vod_id == null || vod.vod_id === "") vod.vod_id = reqId || "";
+    if (!vod.vod_name) {
+      const s0 = Array.isArray(vod.vod_play_sources) && vod.vod_play_sources[0];
+      const ep0 = s0 && Array.isArray(s0.episodes) && s0.episodes[0];
+      vod.vod_name = (ep0 && ep0.name) || (s0 && s0.name) || "详情";
+    }
+  }
+  return r;
+}
+function __alignPlay(result) {
+  if (!result || typeof result !== "object")
+    return { parse: 0, urls: [], header: {} };
+  if (Array.isArray(result.urls) && result.urls.length) {
+    result.urls = result.urls.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : u).filter((u) => u && u.url);
+    if (result.parse == null) result.parse = 0;
+    if (!result.header) result.header = {};
+    return result;
+  }
+  // CatVod 形状 {parse,url,header} -> OmniBox {urls:[{name,url}],header,parse}
+  let urls = [];
+  if (Array.isArray(result.url)) {
+    urls = result.url.map((u) => typeof u === "string"
+      ? { name: "播放", url: u } : { name: u.name || "播放", url: u.url });
+  } else if (typeof result.url === "string" && result.url) {
+    urls = [{ name: "播放", url: result.url }];
+  }
+  return { parse: result.parse != null ? result.parse : 0,
+    urls: urls.filter((u) => u.url),
+    header: result.header || result.headers || {},
+    danmaku: result.danmaku || [] };
 }
 
-function formatFileSize(size) {
-  if (!size || size <= 0) {
+// ---- 注册捕获 + OmniBox 五函数包装 ----
+function __wrapSite(site) {
+  const handlers = {};
+  const fastify = new Proxy({}, { get: (t, prop) => {
+    if (prop === "log") return console;
+    return (p, h) => { if (typeof p === "string" && typeof h === "function") handlers[p] = h; };
+  }});
+  let registered = null;
+  const server = __makeServer(site && site.meta);
+  async function ensure() {
+    if (!registered) {
+      registered = (async () => {
+        if (site && typeof site.api === "function") await site.api(fastify);
+      })();
+    }
+    return registered;
+  }
+  async function call(action, body) {
+    await ensure();
+    const handler = handlers["/" + action];
+    if (!handler) {
+      if (action === "home") return { class: [], list: [] };
+      if (action === "search" || action === "category")
+        return { page: 1, pagecount: 0, limit: 0, total: 0, list: [] };
+      if (action === "detail") return { list: [] };
+      if (action === "play") return { parse: 0, url: "" };
+      throw new Error("站点未注册 /" + action);
+    }
+    const inReq = { body: body || {}, server, query: {}, params: {},
+      headers: {} };
+    const outResp = { code: () => outResp, status: () => outResp,
+      header: () => outResp, send: (x) => x };
+    if (handlers["/init"] && !call.__inited) {
+      call.__inited = true;
+      try { await handlers["/init"](inReq, outResp); } catch (e) { /* 忽略 */ }
+    }
+    try {
+      return await handler(inReq, outResp);
+    } catch (e) {
+      // TG搜² 等需配置站点地址的站，未配置时抛裸 TypeError: Invalid URL，
+      // 用户看不懂；换成带环境变量名的提示（key 见文件头注释）
+      if (e && /Invalid URL/.test(String(e.message || e))) {
+        const k = ((site && site.meta && site.meta.key) || "site").toUpperCase();
+        throw new Error("站点地址未配置或无效，可在 OmniBox 环境变量设置 " +
+          k + "_URLS=地址 后重试（原错误：" + e.message + "）");
+      }
+      throw e;
+    }
+  }
+  const num = (v, d) => { const n = Number(v); return isFinite(n) && n > 0 ? n : d; };
+  return {
+    home: async (params) => {
+      let r = await call("home", Object.assign({}, params));
+      // 影探 home 返回 list:[]、推荐在 homeVod；空数组也要合并，
+      // 只判 !r.list 会漏掉（立播无 list、影探空 list 两种都要覆盖）
+      if (r && (!Array.isArray(r.list) || !r.list.length) &&
+          handlers["/homeVod"]) {
+        try {
+          const hv = await call("homeVod", Object.assign({}, params));
+          if (hv && hv.list) r.list = hv.list;
+        } catch (e) { /* 忽略 */ }
+      }
+      r = r || { class: [], list: [] };
+      // 搜索型站 home 返回空 class、无 list，OmniBox 打开即空白；
+      // 补占位分类让站点能打开并使用搜索
+      if (!Array.isArray(r.class) || !r.class.length) {
+        r.class = [{ type_id: "__omnibox_search__", type_name: "搜索" }];
+      }
+      if (!Array.isArray(r.list)) r.list = [];
+      return r;
+    },
+    category: async (params) => {
+      params = params || {};
+      const tid = params.categoryId != null ? params.categoryId
+        : params.tid != null ? params.tid
+        : params.type_id != null ? params.type_id
+        : params.id != null ? params.id : "";
+      const pg = num(params.page || params.pg, 1);
+      if (String(tid) === "__omnibox_search__") {
+        return { page: pg, pagecount: 1, limit: 0, total: 0, list: [] };
+      }
+      // 筛选参数宿主可能叫 filters/extend/ext/filter（对象），全认；
+      // 旧版只认前两个且把 filter 覆盖成 true，ext/filter 形式会丢筛选
+      let filters = params.filters || params.extend || params.ext ||
+        (params.filter && typeof params.filter === "object"
+          ? params.filter : {}) || {};
+      if (typeof filters === "string") {
+        try { filters = JSON.parse(filters); } catch (e) { filters = {}; }
+      }
+      if (!filters || typeof filters !== "object" || Array.isArray(filters))
+        filters = {};
+      const r = await call("category", Object.assign({}, params, {
+        id: String(tid), tid: String(tid), categoryId: String(tid),
+        page: pg, pg, filters, extend: filters, ext: filters, filter: true,
+      }));
+      return __alignListResult(r, pg);
+    },
+    detail: async (params) => {
+      params = params || {};
+      let id = params.videoId != null ? params.videoId
+        : params.id != null ? params.id
+        : params.ids != null ? params.ids : "";
+      if (Array.isArray(id)) id = id[0] || "";
+      const r = await call("detail", Object.assign({}, params, {
+        id: String(id), ids: String(id), videoId: String(id),
+      }));
+      return __alignDetail(r, String(id));
+    },
+    search: async (params) => {
+      params = params || {};
+      const wd = params.keyword != null ? params.keyword
+        : params.wd != null ? params.wd : "";
+      const pg = num(params.page || params.pg, 1);
+      await ensure();
+      // 推送站（type 4）没有 /search、/home、/category，只有
+      // detail/play 处理分享链接；OmniBox 里搜链接时合成一条结果，
+      // 点进去走 detail 网盘展开，否则该站在 OmniBox 里完全打不开
+      if (!handlers["/search"] && /^https?:\/\/\S+$/i.test(String(wd).trim())) {
+        const link = String(wd).trim();
+        return { page: 1, pagecount: 1, limit: 1, total: 1, list: [{
+          vod_id: link, vod_name: link, vod_pic: "",
+          vod_remarks: "推送链接",
+        }] };
+      }
+      let r = await call("search", Object.assign({}, params, {
+        wd: String(wd), keyword: String(wd), page: pg, pg,
+      }));
+      r = __alignListResult(r, pg);
+      // CatVod 文件夹分组（vod_tag=folder）OmniBox 不识别，点击进 detail
+      // 会空；展开为各分组的真实结果列表
+      if (Array.isArray(r.list) && r.list.length &&
+          r.list.every((v) => v && v.vod_tag === "folder")) {
+        const merged = [];
+        for (const folder of r.list) {
+          try {
+            const sub = await call("category", {
+              id: String(folder.vod_id), tid: String(folder.vod_id),
+              categoryId: String(folder.vod_id), page: 1, pg: 1,
+            });
+            if (sub && Array.isArray(sub.list)) merged.push(...sub.list);
+          } catch (e) { /* 单组失败不影响其他组 */ }
+        }
+        if (merged.length) r.list = merged;
+      }
+      return r;
+    },
+    play: async (params) => {
+      params = params || {};
+      const id = params.playId != null ? params.playId
+        : params.id != null ? params.id : "";
+      const r = await call("play", Object.assign({}, params, {
+        id: String(id), playId: String(id), flag: params.flag || "",
+      }));
+      return __alignPlay(r);
+    },
+  };
+}
+
+// ==================== 原站点脚本（转换后） ====================
+const __site = (() => {
+  const module = { exports: {} };
+  const exports = module.exports;
+const { load } = __requireShim("cheerio");
+const { ua, init, detail: panDetail, proxy, play } = __requireShim("@catpaw/pan");
+var defaultUrls = [
+  "https://pan.yydsys.de",
+  "https://yydsys.de5.net",
+  "https://tv.214521.xyz",
+  "https://tv.yydsys.cc"
+];
+var getCache = async (server) => {
+  const obj = await server.db.getObjectDefault(`/duoduo`, {});
+  return obj?.urls || server.config.duoduo?.urls || defaultUrls;
+};
+var IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1";
+const axios = (() => { const m = __requireShim("axios"); return m && m.default ? m.default : m; })();
+const _axios = (() => { const m = __requireShim("axios"); return m && m.default ? m.default : m; })();
+const https = (() => { const m = __requireShim("https"); return m && m.default ? m.default : m; })();
+const http = (() => { const m = __requireShim("http"); return m && m.default ? m.default : m; })();
+var DEFAULT_REQ_TIMEOUT_MS = Number.parseInt(process.env.CATPAW_REQ_TIMEOUT_MS || "20000", 10) || 2e4;
+var req = _axios.create({
+  timeout: DEFAULT_REQ_TIMEOUT_MS,
+  httpsAgent: new https.Agent({ keepAlive: false, rejectUnauthorized: false, maxCachedSessions: 0 }),
+  httpAgent: new http.Agent({ keepAlive: false }),
+  proxy: false
+});
+var req_default = req;
+var CORE_TAGS = [
+  "美剧",
+  "韩剧",
+  "日剧",
+  "台剧",
+  "港剧",
+  "港台剧",
+  "国产剧",
+  "大陆剧",
+  "内地剧",
+  "泰剧",
+  "英剧",
+  "美剧版",
+  "英剧版",
+  "日剧版",
+  "韩剧版",
+  "台剧版",
+  "港剧版",
+  "泰剧版",
+  "影后",
+  "影帝",
+  "国剧",
+  "微短剧",
+  "短剧",
+  "电影",
+  "剧集",
+  "综艺",
+  "犯罪",
+  "动漫",
+  "动画",
+  "纪录片",
+  "短片",
+  "连续剧",
+  "系列剧",
+  "网络剧",
+  "电视剧"
+];
+var OTHER_TAGS = [
+  "影片",
+  "片子",
+  "片花",
+  "片段",
+  "预告",
+  "预告片",
+  "花絮",
+  "幕后",
+  "访谈",
+  "特别篇",
+  "番外篇",
+  "OVA",
+  "OAD",
+  "SP",
+  "TV版",
+  "剧场版",
+  "电影版",
+  "影版",
+  "剧版",
+  "国语版",
+  "普通话版",
+  "粤语版",
+  "闽南语版",
+  "客家语版",
+  "吴语版",
+  "川语版",
+  "湘语版",
+  "赣语版",
+  "粤语配音版",
+  "国语配音版",
+  "普通话配音版",
+  "方言版",
+  "原版配音",
+  "原音版",
+  "台语版",
+  "粤语中字版",
+  "国语中字版",
+  "普通话中字版",
+  "粤语原声版",
+  "国语原声版",
+  "普通话原声版",
+  "粤语内嵌字幕版",
+  "国语内嵌字幕版",
+  "普通话内嵌字幕版",
+  "动画版",
+  "真人版",
+  "改编版",
+  "重制版",
+  "修复版",
+  "加长版",
+  "未删减版",
+  "完整版",
+  "导演剪辑版",
+  "终极版",
+  "特别版",
+  "限定版",
+  "收藏版",
+  "豪华版",
+  "典藏版",
+  "高清版",
+  "超清版",
+  "标清版",
+  "HD版",
+  "UHD版",
+  "4K版",
+  "蓝光版",
+  "DVD版",
+  "BD版",
+  "WEB版",
+  "TVrip",
+  "BDrip",
+  "DVDrip",
+  "HDrip",
+  "WEB-DL",
+  "HDTV",
+  "DVDRip",
+  "BRRip",
+  "HDRip",
+  "BluRay",
+  "TS",
+  "TC",
+  "CAM",
+  "抢先版",
+  "枪版",
+  "偷拍版",
+  "泄露版",
+  "抢先看",
+  "正片",
+  "正片片段",
+  "正片精华",
+  "花絮集锦",
+  "幕后花絮",
+  "制作特辑",
+  "访谈录",
+  "首映礼",
+  "红毯秀",
+  "路演",
+  "发布会",
+  "预告片合集",
+  "预告片花絮",
+  "片花预告",
+  "精彩片段",
+  "精彩集锦",
+  "精选片段",
+  "高能片段",
+  "高光时刻",
+  "剪辑版",
+  "混剪",
+  "MV",
+  "主题曲",
+  "插曲",
+  "片尾曲",
+  "配乐",
+  "原声",
+  "OST",
+  "原声带",
+  "原声大碟",
+  "音乐集",
+  "音乐会",
+  "演唱",
+  "Live",
+  "Live版",
+  "现场版",
+  "现场录制",
+  "舞台版",
+  "舞台剧",
+  "话剧",
+  "歌剧",
+  "舞剧",
+  "戏曲",
+  "京剧",
+  "越剧",
+  "粤剧",
+  "评剧",
+  "黄梅戏",
+  "二人转",
+  "相声",
+  "小品",
+  "综艺秀",
+  "真人秀",
+  "脱口秀",
+  "访谈节目",
+  "纪录片系列",
+  "专题片",
+  "科教片",
+  "动画片",
+  "动漫片",
+  "动画短片",
+  "动画电影",
+  "动画系列",
+  "动画剧集",
+  "动画连续剧",
+  "动画OVA",
+  "动画OAD",
+  "动画SP",
+  "动画特典",
+  "动画合集",
+  "动画精选",
+  "电影合集",
+  "影片合集",
+  "系列合集",
+  "合集版",
+  "套装版",
+  "套装合集",
+  "全集",
+  "全系列",
+  "全季",
+  "第一季",
+  "第二季",
+  "第三季",
+  "第四季",
+  "第五季",
+  "第六季",
+  "第七季",
+  "第八季",
+  "第九季",
+  "第十季",
+  "更新中",
+  "完结",
+  "完结篇",
+  "完结季",
+  "最终季",
+  "最终章",
+  "终章",
+  "终篇",
+  "大结局",
+  "大結局",
+  "特别篇完结",
+  "番外完结",
+  "OVA完结",
+  "OAD完结",
+  "SP完结",
+  "全剧终",
+  "完结撒花",
+  "完结纪念",
+  "完结特辑",
+  "完结访谈",
+  "完结花絮",
+  "完结合集",
+  "完结篇合集",
+  "完结纪念合集",
+  "完结特辑合集",
+  "完结访谈合集",
+  "完结花絮合集",
+  "完结纪念特辑",
+  "完结纪念访谈",
+  "完结纪念花絮",
+  "完结纪念合集特辑",
+  "完结纪念合集访谈",
+  "完结纪念合集花絮",
+  "完结纪念特辑访谈",
+  "完结纪念特辑花絮",
+  "完结纪念访谈花絮",
+  "完结纪念合集特辑访谈花絮",
+  "BD",
+  "BDRIP",
+  "WEB-DL",
+  "HDRip",
+  "DVDRip",
+  "BDRip",
+  "BRRip",
+  "Rip",
+  "BluRay",
+  "IMAX",
+  "CAM",
+  "HD",
+  "HDR",
+  "UHD",
+  "4K",
+  "1080p",
+  "720p",
+  "2160p",
+  "480p",
+  "120fps",
+  "60fps",
+  "x264",
+  "x265",
+  "H264",
+  "HEVC",
+  "AAC",
+  "dts",
+  "ddp",
+  "truehd",
+  "10bit",
+  "8bit",
+  "5.1",
+  "7.1",
+  "国语",
+  "粤语",
+  "英语",
+  "日语",
+  "韩语",
+  "泰语",
+  "法语",
+  "德语",
+  "西班牙语",
+  "俄语",
+  "葡萄牙语",
+  "意大利语",
+  "臻彩",
+  "中字",
+  "简中",
+  "繁中",
+  "简繁中字",
+  "中英双字",
+  "内嵌",
+  "内封",
+  "杜比全景声",
+  "杜比音效",
+  "无水印",
+  "完整版",
+  "原声版",
+  "解说版",
+  "预告片",
+  "未删减版",
+  "加长版",
+  "蓝光",
+  "抢先版",
+  "TC版",
+  "抢先",
+  "TC",
+  "两季全",
+  "全季",
+  "全集",
+  "DV",
+  "压制",
+  "HQ",
+  "帧",
+  "电影版",
+  "豆瓣",
+  "更新",
+  "更新到",
+  "推荐",
+  "动作",
+  "冒险",
+  "爱情",
+  "科幻",
+  "悬疑",
+  "惊悚",
+  "恐怖",
+  "喜剧",
+  "悲剧",
+  "剧情",
+  "奇幻",
+  "犯罪",
+  "战争",
+  "历史",
+  "传记",
+  "音乐",
+  "歌舞",
+  "家庭",
+  "儿童",
+  "体育",
+  "灾难",
+  "伦理",
+  "短片",
+  "微电影",
+  "高清",
+  "超清",
+  "标清",
+  "抢鲜看",
+  "首播",
+  "独播",
+  "热播",
+  "连载中",
+  "最新",
+  "经典",
+  "热门",
+  "获奖",
+  "口碑",
+  "好评",
+  "高分",
+  "豆瓣高分",
+  "IMDb高分",
+  "未分级",
+  "限制级",
+  "导演剪辑",
+  "加长",
+  "特别加长",
+  "终极剪辑",
+  "收藏",
+  "豪华",
+  "纪念",
+  "限定",
+  "重映",
+  "修复",
+  "数码修复",
+  "重制",
+  "蓝光修复",
+  "重制高清",
+  "高清重制",
+  "重编",
+  "重剪",
+  "配音",
+  "译制",
+  "原声",
+  "双语",
+  "多语",
+  "多声道",
+  "环绕声",
+  "全景声",
+  "3D",
+  "VR",
+  "全景",
+  "360度",
+  "8K",
+  "原画",
+  "无损",
+  "有损",
+  "压缩",
+  "未压缩",
+  "高码率",
+  "低码率",
+  "重编码",
+  "多字幕",
+  "多音轨",
+  "双音轨",
+  "多版本",
+  "合集",
+  "套装",
+  "系列",
+  "完结版",
+  "最终季",
+  "最终章",
+  "终章",
+  "大结局",
+  "特别篇",
+  "番外篇",
+  "OVA",
+  "OAD",
+  "SP",
+  "剧场版",
+  "电影版",
+  "影版",
+  "剧版",
+  "动画版",
+  "真人版",
+  "改编版",
+  "原创",
+  "衍生",
+  "番外",
+  "续集",
+  "前传",
+  "后传",
+  "重启",
+  "翻拍",
+  "重拍",
+  "致敬",
+  "纪念",
+  "献礼",
+  "贺岁",
+  "暑期档",
+  "国庆档",
+  "贺岁档",
+  "春节档",
+  "情人节档",
+  "中秋档",
+  "档期",
+  "上映",
+  "定档",
+  "首映",
+  "公映",
+  "上映时间",
+  "上映日期",
+  "票房",
+  "票房冠军",
+  "票房榜",
+  "口碑榜",
+  "评分榜",
+  "排行榜",
+  "榜单",
+  "榜单第一",
+  "热门榜",
+  "热搜",
+  "热议",
+  "话题",
+  "热议话题",
+  "热门话题",
+  "讨论度",
+  "关注度",
+  "热度",
+  "热度榜",
+  "热门推荐",
+  "精选",
+  "力荐",
+  "强烈推荐",
+  "必看",
+  "不可错过",
+  "经典之作",
+  "神作",
+  "佳作",
+  "高分佳作",
+  "高分神作",
+  "烂片",
+  "差评",
+  "低分",
+  "口碑爆棚",
+  "口碑扑街",
+  "口碑两极",
+  "口碑分化",
+  "争议",
+  "热议不断",
+  "备受关注",
+  "万众期待",
+  "期待已久",
+  "万众瞩目",
+  "年度最佳",
+  "年度最差",
+  "年度之作",
+  "年度黑马",
+  "年度惊喜",
+  "年度失望",
+  "压轴之作",
+  "收官之作",
+  "收官",
+  "收官季",
+  "收官战",
+  "大结局前篇",
+  "大结局后篇",
+  "最终回",
+  "最终话",
+  "最终章前篇",
+  "最终章后篇"
+];
+var ALL_TAGS = [...CORE_TAGS, ...OTHER_TAGS];
+var ALL_TAGS_REGEX = new RegExp(ALL_TAGS.join("|"), "ig");
+var CORE_TAGS_REGEX = new RegExp(CORE_TAGS.join("|"), "ig");
+async function firstSuccessfulUrl(urls, headers, options = {}) {
+  const urlList = (Array.isArray(urls) ? urls : [urls]).filter(Boolean).map((u) => String(u).trim()).filter((u) => u.length > 0);
+  if (urlList.length === 0) {
+    if (options?.sequential) throw new Error("未配置可用域名");
     return "";
   }
-
-  const unit = 1024;
-  const units = ["B", "K", "M", "G", "T", "P"];
-
-  if (size < unit) {
-    return `${size}B`;
-  }
-
-  let exp = 0;
-  let sizeFloat = size;
-  while (sizeFloat >= unit && exp < units.length - 1) {
-    sizeFloat /= unit;
-    exp++;
-  }
-
-  if (sizeFloat === Math.floor(sizeFloat)) {
-    return `${Math.floor(sizeFloat)}${units[exp]}`;
-  }
-  return `${sizeFloat.toFixed(2)}${units[exp]}`;
-}
-
-async function home(params) {
-  try {
-    OmniBox.log("info", "获取首页数据");
-
-    let classes = [];
-    let list = [];
-
-    try {
-      const { response, baseUrl } = await requestWithFailover('/');
-
-      if (response.statusCode === 200 && response.body) {
-        const $ = cheerio.load(response.body);
-
-        const tabItems = $(".module-tab-items .module-tab-item");
-        tabItems.each((_, element) => {
-          const $item = $(element);
-          const typeId = $item.attr("data-id");
-          const typeName = $item.attr("data-name");
-
-          if (typeId && typeId !== "0" && typeName) {
-            classes.push({
-              type_id: typeId,
-              type_name: typeName.trim(),
-            });
-          }
-        });
-
-        OmniBox.log("info", `从首页导航提取到 ${classes.length} 个分类`);
-
-        const firstModule = $(".module");
-
-        if (firstModule.length > 0) {
-          const moduleItems = firstModule.find(".module-item");
-
-          moduleItems.each((_, element) => {
-            const $item = $(element);
-            const href = $item.find(".module-item-pic a").attr("href") || $item.find(".module-item-title").attr("href");
-            const vodName = $item.find(".module-item-pic img").attr("alt") || $item.find(".module-item-title").attr("title") || $item.find(".module-item-title").text().trim();
-
-            let vodPic = $item.find(".module-item-pic img").attr("data-src") || $item.find(".module-item-pic img").attr("src");
-            if (vodPic && !vodPic.startsWith("http://") && !vodPic.startsWith("https://")) {
-              vodPic = baseUrl + vodPic;
-            }
-
-            const vodRemarks = $item.find(".module-item-text").text().trim();
-            const vodYear = $item.find(".module-item-caption span").first().text().trim();
-
-            if (href && vodName) {
-              list.push({
-                vod_id: href,
-                vod_name: vodName,
-                vod_pic: vodPic || "",
-                type_id: "",
-                type_name: "",
-                vod_remarks: vodRemarks || "",
-                vod_year: vodYear || "",
-              });
-            }
-          });
-
-          OmniBox.log("info", `从首页提取到 ${list.length} 个影片`);
-        }
-      }
-    } catch (error) {
-      OmniBox.log("warn", `从首页提取数据失败: ${error.message}`);
-    }
-
-    const currentFilters = await getPreferredFilters(classes);
-    return {
-      class: classes,
-      list: list,
-      filters: currentFilters,
-    };
-  } catch (error) {
-    OmniBox.log("error", `获取首页数据失败: ${error.message}`);
-  }
-}
-
-async function category(params) {
-  try {
-    const categoryId = params.categoryId || params.type_id || "";
-    const page = parseInt(params.page || "1", 10);
-    const filters = params.filters || {};
-
-    OmniBox.log("info", `获取分类数据: categoryId=${categoryId}, page=${page}`);
-
-    if (!categoryId) {
-      OmniBox.log("warn", "分类ID为空");
-      return {
-        list: [],
-        page: 1,
-        pagecount: 0,
-        total: 0,
-      };
-    }
-
-    let url = '/index.php/vod/show';
-    if (filters.area) {
-      url += `/area/${filters.area}`;
-    }
-    const sortValue = filters.sort || filters.by;
-    if (sortValue) {
-      url += `/by/${sortValue}`;
-    }
-    if (filters.class) {
-      url += `/class/${filters.class}`;
-    }
-    if (filters.lang) {
-      url += `/lang/${filters.lang}`;
-    }
-    if (filters.letter) {
-      url += `/letter/${filters.letter}`;
-    }
-    if (filters.year) {
-      url += `/year/${filters.year}`;
-    }
-    const tidValue = filters.tid || filters.id;
-    if (tidValue) {
-      url += `/id/${tidValue}.html`;
-    } else {
-      url += `/id/${categoryId}/page/${page}.html`;
-    }
-
-    const { response, baseUrl } = await requestWithFailover(url);
-
-    if (response.statusCode !== 200 || !response.body) {
-      OmniBox.log("error", `请求失败: HTTP ${response.statusCode}`);
-      return {
-        list: [],
-        page: page,
-        pagecount: 0,
-        total: 0,
-      };
-    }
-
-    const $ = cheerio.load(response.body);
-    const videos = [];
-
-    const vodItems = $("#main .module-item");
-    vodItems.each((_, e) => {
-      const $item = $(e);
-      const href = $item.find(".module-item-pic a").attr("href");
-      const vodName = $item.find(".module-item-pic img").attr("alt");
-      let vodPic = $item.find(".module-item-pic img").attr("data-src");
-      if (vodPic && !vodPic.startsWith("http://") && !vodPic.startsWith("https://")) {
-        vodPic = baseUrl + vodPic;
-      }
-      const vodRemarks = $item.find(".module-item-text").text();
-      const vodYear = $item.find(".module-item-caption span").first().text();
-
-      if (href && vodName) {
-        videos.push({
-          vod_id: href,
-          vod_name: vodName,
-          vod_pic: vodPic || "",
-          type_id: categoryId,
-          type_name: "",
-          vod_remarks: vodRemarks || "",
-          vod_year: vodYear || "",
-        });
-      }
-    });
-
-    OmniBox.log("info", `解析完成,找到 ${videos.length} 个视频`);
-
-    const autoFilters = parseFiltersFromHtml(response.body);
-    let categoryFilters = autoFilters;
-
-    if (categoryFilters.length === 0) {
-      const preferredFilters = await getPreferredFilters([{ type_id: categoryId, type_name: "" }]);
-      categoryFilters = preferredFilters[categoryId] || [];
-    }
-
-    const result = {
-      list: videos,
-      page: page,
-      pagecount: 0,
-      total: videos.length,
-    };
-
-    if (page === 1 && categoryFilters.length > 0) {
-      result.filters = categoryFilters;
-    }
-
-    return result;
-  } catch (error) {
-    OmniBox.log("error", `获取分类数据失败: ${error.message}`);
-    return {
-      list: [],
-      page: params.page || 1,
-      pagecount: 0,
-      total: 0,
-    };
-  }
-}
-
-function buildScrapedFileName(scrapeData, mapping, originalFileName) {
-  if (!mapping || mapping.episodeNumber === 0 || (mapping.confidence && mapping.confidence < 0.5)) {
-    return originalFileName;
-  }
-
-  if (scrapeData && scrapeData.episodes && Array.isArray(scrapeData.episodes)) {
-    for (const episode of scrapeData.episodes) {
-      if (episode.episodeNumber === mapping.episodeNumber && episode.seasonNumber === mapping.seasonNumber) {
-        if (episode.name) {
-          return `${episode.episodeNumber}.${episode.name}`;
-        }
-        break;
-      }
-    }
-  }
-
-  return originalFileName;
-}
-
-/**
- * 获取视频详情
- */
-async function detail(params) {
-  try {
-    const videoId = params.videoId || "";
-
-    if (!videoId) {
-      throw new Error("视频ID不能为空");
-    }
-
-    const source = params.source || "";
-    OmniBox.log("info", `获取视频详情: videoId=${videoId}, source=${source}`);
-
-    const { response, baseUrl } = await requestWithFailover(videoId);
-
-    if (response.statusCode !== 200 || !response.body) {
-      throw new Error(`请求失败: HTTP ${response.statusCode}`);
-    }
-
-    const $ = cheerio.load(response.body);
-
-    let vodName = $(".page-title")[0]?.children?.[0]?.data || "";
-    let vodPic = $($(".mobile-play")).find(".lazyload")[0]?.attribs?.["data-src"] || "";
-    if (vodPic && !vodPic.startsWith("http://") && !vodPic.startsWith("https://")) {
-      vodPic = baseUrl + vodPic;
-    }
-
-    let vodYear = "";
-    let vodDirector = "";
-    let vodActor = "";
-    let vodContent = "";
-
-    const videoItems = $(".video-info-itemtitle");
-    for (const item of videoItems) {
-      const key = $(item).text();
-      const vItems = $(item).next().find("a");
-      const value = vItems
-        .map((i, el) => {
-          const text = $(el).text().trim();
-          return text ? text : null;
-        })
-        .get()
-        .filter(Boolean)
-        .join(", ");
-
-      if (key.includes("剧情")) {
-        vodContent = $(item).next().find("p").text().trim();
-      } else if (key.includes("导演")) {
-        vodDirector = value.trim();
-      } else if (key.includes("主演")) {
-        vodActor = value.trim();
-      }
-    }
-
-    const panUrls = [];
-    const items = $(".module-row-info");
-    for (const item of items) {
-      const shareUrl = $(item).find("p")[0]?.children?.[0]?.data;
-      if (shareUrl) {
-        panUrls.push(shareUrl.trim());
-      }
-    }
-
-    OmniBox.log("info", `解析完成,找到 ${panUrls.length} 个网盘链接`);
-
-    const playSources = [];
-
-    const driveTypeCountMap = {};
-    for (const shareURL of panUrls) {
-      const driveInfo = await OmniBox.getDriveInfoByShareURL(shareURL);
-      const displayName = driveInfo.displayName || "未知网盘";
-      driveTypeCountMap[displayName] = (driveTypeCountMap[displayName] || 0) + 1;
-    }
-
-    const driveTypeCurrentIndexMap = {};
-
-    // ==================== 并行处理网盘链接 ====================
-    const panUrlTasks = panUrls.map(async (shareURL) => {
+  const timeoutMs = Number(options?.timeoutMs) > 0 ? Number(options.timeoutMs) : 5e3;
+  const methods = Array.isArray(options?.methods) && options.methods.length > 0 ? options.methods : ["HEAD", "GET"];
+  const requestHeaders = {
+    "User-Agent": IOS_UA,
+    ...headers && typeof headers === "object" ? headers : {}
+  };
+  const tryUrl = async (url) => {
+    if (options?.probe) return options.probe(url);
+    let lastError;
+    for (const method of methods) {
       try {
-        OmniBox.log("info", `处理网盘链接: ${shareURL}`);
-
-        const driveInfo = await OmniBox.getDriveInfoByShareURL(shareURL);
-        let displayName = driveInfo.displayName || "未知网盘";
-
-        const totalCount = driveTypeCountMap[displayName] || 0;
-        if (totalCount > 1) {
-          driveTypeCurrentIndexMap[displayName] = (driveTypeCurrentIndexMap[displayName] || 0) + 1;
-          displayName = `${displayName}${driveTypeCurrentIndexMap[displayName]}`;
-        }
-
-        OmniBox.log("info", `网盘类型: ${displayName}, driveType: ${driveInfo.driveType}`);
-
-        const fileList = await OmniBox.getDriveFileList(shareURL, "0");
-        if (!fileList || !fileList.files || !Array.isArray(fileList.files)) {
-          OmniBox.log("warn", `获取文件列表失败: ${shareURL}`);
-          return null;
-        }
-
-        OmniBox.log("info", `获取文件列表成功,文件数量: ${fileList.files.length}`);
-
-        const allVideoFiles = await getAllVideoFiles(shareURL, fileList.files, "0");
-
-        if (allVideoFiles.length === 0) {
-          OmniBox.log("warn", `未找到视频文件: ${shareURL}`);
-          return null;
-        }
-
-        OmniBox.log("info", `递归获取视频文件完成,视频文件数量: ${allVideoFiles.length}`);
-
-        // 刮削处理
-        let scrapingSuccess = false;
-
-        try {
-          OmniBox.log("info", `开始执行刮削处理,资源名: ${vodName}, 视频文件数: ${allVideoFiles.length}`);
-
-          const videoFilesForScraping = allVideoFiles.map((file) => {
-            const fileId = file.fid || file.file_id || "";
-            const formattedFileId = fileId ? `${shareURL}|${fileId}` : fileId;
-            return {
-              ...file,
-              fid: formattedFileId,
-              file_id: formattedFileId,
-            };
-          });
-
-          OmniBox.log("info", `文件ID格式转换完成,示例: ${videoFilesForScraping[0]?.fid || "N/A"}`);
-
-          const scrapingResult = await OmniBox.processScraping(videoId, vodName, vodName, videoFilesForScraping);
-          OmniBox.log("info", `刮削处理完成,结果: ${JSON.stringify(scrapingResult).substring(0, 200)}`);
-          scrapingSuccess = true;
-        } catch (error) {
-          OmniBox.log("error", `刮削处理失败: ${error.message}`);
-          if (error.stack) {
-            OmniBox.log("error", `刮削错误堆栈: ${error.stack}`);
-          }
-        }
-
-        // 获取刮削后的元数据
-        let scrapeData = null;
-        let videoMappings = [];
-        let scrapeType = "";
-
-        try {
-          OmniBox.log("info", `开始获取元数据,resourceId: ${videoId}`);
-          const metadata = await OmniBox.getScrapeMetadata(videoId);
-          OmniBox.log("info", `获取元数据响应: ${JSON.stringify(metadata).substring(0, 500)}`);
-
-          scrapeData = metadata.scrapeData || null;
-          videoMappings = metadata.videoMappings || [];
-          scrapeType = metadata.scrapeType || "";
-
-          if (scrapeData) {
-            OmniBox.log("info", `获取到刮削数据,标题: ${scrapeData.title || "未知"}, 类型: ${scrapeType || "未知"}, 映射数量: ${videoMappings.length}`);
-          } else {
-            OmniBox.log("warn", `未获取到刮削数据,映射数量: ${videoMappings.length}`);
-          }
-        } catch (error) {
-          OmniBox.log("error", `获取元数据失败: ${error.message}`);
-          if (error.stack) {
-            OmniBox.log("error", `获取元数据错误堆栈: ${error.stack}`);
-          }
-        }
-
-        return {
-          shareURL,
-          displayName,
-          driveInfo,
-          allVideoFiles,
-          scrapeData,
-          videoMappings,
-          scrapeType
-        };
-
+        const resp = await axios.request({
+          url,
+          method,
+          headers: requestHeaders,
+          proxy: false,
+          timeout: timeoutMs,
+          maxRedirects: 5,
+          validateStatus: () => true
+        });
+        if (resp?.status >= 200 && resp.status < 400) return;
+        lastError = new Error(`站点探测失败: HTTP ${resp?.status}`);
       } catch (error) {
-        OmniBox.log("error", `处理网盘链接失败: ${shareURL}, 错误: ${error.message}`);
-        return null;
+        lastError = error;
+      }
+    }
+    throw lastError;
+  };
+  if (options?.sequential) {
+    let lastError;
+    for (const url of urlList) {
+      try {
+        await tryUrl(url);
+        return url;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
+  return await new Promise((resolve) => {
+    let resolved = false;
+    const done = (url) => {
+      if (resolved) return;
+      resolved = true;
+      resolve(url);
+    };
+    const timer = setTimeout(() => done(urlList[0]), timeoutMs * methods.length + 200);
+    urlList.forEach((url) => {
+      tryUrl(url).then(() => {
+        clearTimeout(timer);
+        done(url);
+      }, () => {
+      });
+    });
+  });
+}
+function createSiteRequest(getUrls, headers, isValidPage) {
+  const states = new WeakMap();
+  return async (server, path) => {
+    const target = new URL(path, "http://site.invalid");
+    const configured = await getUrls(server);
+    const urls = (Array.isArray(configured) ? configured : [configured]).filter((url) => typeof url === "string").map((url) => url.trim().replace(/\/+$/, ""));
+    const key = JSON.stringify(urls);
+    let state = states.get(server);
+    if (!state || state.key !== key) {
+      state = { key, url: "" };
+      states.set(server, state);
+    }
+    let page;
+    await firstSuccessfulUrl([...new Set([state.url, ...urls].filter(Boolean))], headers, {
+      sequential: true,
+      probe: async (origin) => {
+        try {
+          const pageUrl = new URL(origin + target.pathname + target.search).href;
+          const resp = await req_default.get(pageUrl, {
+            headers: { ...headers, Referer: `${origin}/` },
+            timeout: 1e4,
+            maxRedirects: 5
+          });
+          if (resp.status >= 400 || typeof resp.data !== "string" || !resp.data.trim()) {
+            throw new Error(`站点页面请求失败: HTTP ${resp.status}`);
+          }
+          if (isValidPage && !isValidPage(resp.data)) throw new Error("站点返回无效页面");
+          const resolved = new URL(resp.request?.res?.responseUrl || pageUrl);
+          const prefix = resolved.pathname.endsWith(target.pathname) ? resolved.pathname.slice(0, -target.pathname.length) : "";
+          const url = resolved.origin + prefix;
+          state.url = url;
+          page = { html: resp.data, url };
+        } catch (error) {
+          if (state.url === origin) state.url = "";
+          throw error;
+        }
       }
     });
-
-    // 等待所有网盘链接并行处理完成
-    const panUrlResults = await Promise.all(panUrlTasks);
-
-    // 处理结果并构建播放源
-    for (const result of panUrlResults) {
-      if (!result) continue;
-
-      const { shareURL, displayName, driveInfo, allVideoFiles, scrapeData, videoMappings, scrapeType } = result;
-
-      let sourceNames = [displayName];
-      const targetDriveTypes = DRIVE_TYPE_CONFIG;
-      const configSourceNames = SOURCE_NAMES_CONFIG;
-
-      if (targetDriveTypes.includes(driveInfo.driveType)) {
-        sourceNames = [...configSourceNames];
-        OmniBox.log("info", `${displayName} 匹配成功,线路设置为: ${sourceNames.join(", ")}`);
-
-        if (source === "web") {
-          sourceNames = sourceNames.filter((name) => name !== "本地代理");
-          OmniBox.log("info", `来源为网页端,已过滤线路`);
-        }
-      }
-
-      for (const sourceName of sourceNames) {
-        const episodes = [];
-        for (const file of allVideoFiles) {
-          let fileName = file.file_name || "";
-          const fileId = file.fid || "";
-          const fileSize = file.size || file.file_size || 0;
-
-          if (!fileName || !fileId) {
-            continue;
-          }
-
-          const formattedFileId = fileId ? `${shareURL}|${fileId}|${videoId}` : "";
-
-          let matchedMapping = null;
-          if (scrapeData && videoMappings && Array.isArray(videoMappings) && videoMappings.length > 0) {
-            for (const mapping of videoMappings) {
-              if (mapping && mapping.fileId === formattedFileId) {
-                matchedMapping = mapping;
-                const newFileName = buildScrapedFileName(scrapeData, mapping, fileName);
-                if (newFileName && newFileName !== fileName) {
-                  fileName = newFileName;
-                  OmniBox.log("info", `应用刮削文件名: ${file.file_name} -> ${fileName}`);
-                }
-                break;
-              }
-            }
-          }
-
-          let displayFileName = fileName;
-          if (fileSize > 0) {
-            const fileSizeStr = formatFileSize(fileSize);
-            if (fileSizeStr) {
-              displayFileName = `[${fileSizeStr}] ${fileName}`;
-            }
-          }
-
-          const episode = {
-            name: displayFileName,
-            playId: `${shareURL}|${fileId}`,
-            size: fileSize > 0 ? fileSize : undefined,
-          };
-
-          if (matchedMapping) {
-            if (matchedMapping.seasonNumber !== undefined && matchedMapping.seasonNumber !== null) {
-              episode._seasonNumber = matchedMapping.seasonNumber;
-            }
-            if (matchedMapping.episodeNumber !== undefined && matchedMapping.episodeNumber !== null) {
-              episode._episodeNumber = matchedMapping.episodeNumber;
-            }
-            if (matchedMapping.episodeName) {
-              episode.episodeName = matchedMapping.episodeName;
-            }
-            if (matchedMapping.episodeOverview) {
-              episode.episodeOverview = matchedMapping.episodeOverview;
-            }
-            if (matchedMapping.episodeAirDate) {
-              episode.episodeAirDate = matchedMapping.episodeAirDate;
-            }
-            if (matchedMapping.episodeStillPath) {
-              episode.episodeStillPath = matchedMapping.episodeStillPath;
-            }
-            if (matchedMapping.episodeVoteAverage !== undefined && matchedMapping.episodeVoteAverage !== null) {
-              episode.episodeVoteAverage = matchedMapping.episodeVoteAverage;
-            }
-            if (matchedMapping.episodeRuntime !== undefined && matchedMapping.episodeRuntime !== null) {
-              episode.episodeRuntime = matchedMapping.episodeRuntime;
-            }
-          }
-
-          episodes.push(episode);
-        }
-
-        if (scrapeData && episodes.length > 0) {
-          const hasEpisodeNumber = episodes.some((ep) => ep._episodeNumber !== undefined);
-          if (hasEpisodeNumber) {
-            OmniBox.log("info", `检测到刮削数据,按 episodeNumber 排序剧集列表,共 ${episodes.length} 集`);
-            episodes.sort((a, b) => {
-              const seasonA = a._seasonNumber !== undefined ? a._seasonNumber : 0;
-              const seasonB = b._seasonNumber !== undefined ? b._seasonNumber : 0;
-              if (seasonA !== seasonB) {
-                return seasonA - seasonB;
-              }
-              const episodeA = a._episodeNumber !== undefined ? a._episodeNumber : 0;
-              const episodeB = b._episodeNumber !== undefined ? b._episodeNumber : 0;
-              return episodeA - episodeB;
-            });
-          }
-        }
-
-        if (episodes.length > 0) {
-          let finalSourceName = sourceName;
-          if (DRIVE_TYPE_CONFIG.includes(driveInfo.driveType)) {
-            finalSourceName = `${displayName}-${sourceName}`;
-          }
-
-          playSources.push({
-            name: finalSourceName,
-            episodes: episodes,
-          });
-        }
-      }
-
-      // 使用刮削数据更新详情
-      if (scrapeData) {
-        if (scrapeData.title) {
-          vodName = scrapeData.title;
-        }
-        if (scrapeData.posterPath) {
-          vodPic = `https://image.tmdb.org/t/p/w500${scrapeData.posterPath}`;
-        }
-        if (scrapeData.releaseDate) {
-          vodYear = scrapeData.releaseDate.substring(0, 4) || vodYear;
-        }
-        if (scrapeData.overview) {
-          vodContent = scrapeData.overview;
-        }
-
-        if (scrapeData.credits) {
-          if (scrapeData.credits.cast && Array.isArray(scrapeData.credits.cast)) {
-            const actors = scrapeData.credits.cast
-              .slice(0, 5)
-              .map((cast) => cast.name || "")
-              .filter((name) => name)
-              .join(",");
-            if (actors) {
-              vodActor = actors;
-            }
-          }
-          if (scrapeData.credits.crew && Array.isArray(scrapeData.credits.crew)) {
-            const directors = scrapeData.credits.crew.filter((crew) => crew.job === "Director" || crew.department === "Directing");
-            if (directors.length > 0) {
-              const directorNames = directors
-                .slice(0, 3)
-                .map((director) => director.name || "")
-                .filter((name) => name)
-                .join(",");
-              if (directorNames) {
-                vodDirector = directorNames;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    OmniBox.log("info", `构建播放源完成,网盘数量: ${playSources.length}`);
-
-    const vodDetail = {
-      vod_id: videoId,
-      vod_name: vodName,
-      vod_pic: vodPic,
-      vod_year: vodYear,
-      vod_director: vodDirector,
-      vod_actor: vodActor,
-      vod_content: vodContent || `网盘资源,共${panUrls.length}个网盘链接`,
-      vod_play_sources: playSources.length > 0 ? playSources : undefined,
-      vod_remarks: "",
-    };
-
-    return {
-      list: [vodDetail],
-    };
-  } catch (error) {
-    OmniBox.log("error", `获取视频详情失败: ${error.message}`);
-    return {
-      list: [],
-    };
-  }
-}
-
-/**
- * 搜索视频
- */
-async function search(params) {
-  try {
-    const keyword = params.keyword || "";
-    const page = parseInt(params.page || "1", 10);
-
-    OmniBox.log("info", `搜索视频: keyword=${keyword}, page=${page}`);
-
-    if (!keyword) {
-      OmniBox.log("warn", "搜索关键词为空");
-      return {
-        list: [],
-        page: 1,
-        pagecount: 0,
-        total: 0,
-      };
-    }
-
-    const searchPath = `/index.php/vod/search/page/${page}/wd/${keyword}.html`;
-    const { response, baseUrl } = await requestWithFailover(searchPath);
-
-    if (response.statusCode !== 200 || !response.body) {
-      OmniBox.log("error", `请求失败: HTTP ${response.statusCode}`);
-      return {
-        list: [],
-        page: page,
-        pagecount: 0,
-        total: 0,
-      };
-    }
-
-    const $ = cheerio.load(response.body);
-    const videos = [];
-
-    const items = $(".module-search-item");
-    for (const item of items) {
-      const $item = $(item);
-      const videoSerial = $item.find(".video-serial")[0];
-      const vodPicImg = $item.find(".module-item-pic > img")[0];
-
-      if (videoSerial && videoSerial.attribs) {
-        const vodId = videoSerial.attribs.href || "";
-        const vodName = videoSerial.attribs.title || "";
-        let vodPic = vodPicImg?.attribs?.["data-src"] || "";
-        if (vodPic && !vodPic.startsWith("http://") && !vodPic.startsWith("https://")) {
-          vodPic = baseUrl + vodPic;
-        }
-        const vodRemarks = $($item.find(".video-serial")[0]).text() || "";
-
-        if (vodId && vodName) {
-          videos.push({
-            vod_id: vodId,
-            vod_name: vodName,
-            vod_pic: vodPic,
-            type_id: "",
-            type_name: "",
-            vod_remarks: vodRemarks,
-          });
-        }
-      }
-    }
-
-    OmniBox.log("info", `搜索完成,找到 ${videos.length} 个结果`);
-
-    return {
-      list: videos,
-      page: page,
-      pagecount: 0,
-      total: videos.length,
-    };
-  } catch (error) {
-    OmniBox.log("error", `搜索视频失败: ${error.message}`);
-    return {
-      list: [],
-      page: params.page || 1,
-      pagecount: 0,
-      total: 0,
-    };
-  }
-}
-
-async function play(params) {
-  try {
-    const flag = params.flag || "";
-    const playId = params.playId || "";
-    const source = params.source || "";
-
-    OmniBox.log("info", `获取播放地址: flag=${flag}, playId=${playId}`);
-
-    if (!playId) {
-      throw new Error("播放参数不能为空");
-    }
-
-    const parts = playId.split("|");
-    if (parts.length < 2) {
-      throw new Error("播放参数格式错误,应为:分享链接|文件ID");
-    }
-    const shareURL = parts[0] || "";
-    const fileId = parts[1] || "";
-    const videoId = parts[2] || "";
-
-    if (!shareURL || !fileId) {
-      throw new Error("分享链接或文件ID不能为空");
-    }
-
-    OmniBox.log("info", `解析参数: shareURL=${shareURL}, fileId=${fileId}`);
-
-    let danmakuList = [];
-
-    try {
-      // 优先使用视频ID维度读取刮削元数据，与 detail 阶段保持一致
-      let metadata = null;
-      if (params.vodId) {
-        metadata = await OmniBox.getScrapeMetadata(params.vodId);
-      }
-      if (!metadata || (!metadata.scrapeData && !metadata.videoMappings)) {
-        metadata = await OmniBox.getScrapeMetadata(shareURL);
-      }
-
-      if (metadata && metadata.scrapeData && metadata.videoMappings) {
-        const formattedFileId = fileId ? `${shareURL}|${fileId}|${videoId}` : "";
-
-        let matchedMapping = null;
-        for (const mapping of metadata.videoMappings) {
-          if (mapping.fileId === formattedFileId) {
-            matchedMapping = mapping;
-            break;
-          }
-        }
-
-        if (matchedMapping && metadata.scrapeData) {
-          const scrapeData = metadata.scrapeData;
-          OmniBox.log("info", `找到文件映射,fileId: ${formattedFileId}`);
-
-          let fileName = "";
-          const scrapeType = metadata.scrapeType || "";
-          if (scrapeType === "movie") {
-            fileName = scrapeData.title || "";
-          } else {
-            const title = scrapeData.title || "";
-            const seasonAirYear = scrapeData.seasonAirYear || "";
-            const seasonNumber = matchedMapping.seasonNumber || 1;
-            const episodeNum = matchedMapping.episodeNumber || 1;
-            fileName = `${title}.${seasonAirYear}.S${String(seasonNumber).padStart(2, "0")}E${String(episodeNum).padStart(2, "0")}`;
-          }
-
-          if (fileName) {
-            OmniBox.log("info", `生成fileName用于弹幕匹配: ${fileName}`);
-            danmakuList = await OmniBox.getDanmakuByFileName(fileName);
-            if (danmakuList && danmakuList.length > 0) {
-              OmniBox.log("info", `弹幕匹配成功,找到 ${danmakuList.length} 条弹幕`);
-            }
-          }
-        }
-      }
-    } catch (error) {
-      OmniBox.log("warn", `弹幕匹配失败: ${error.message}`);
-    }
-
-    let routeType = source === "web" ? "服务端代理" : "直连";
-    if (flag && flag.includes("-")) {
-      const parts = flag.split("-");
-      routeType = parts[parts.length - 1];
-    }
-
-    OmniBox.log("info", `使用线路: ${routeType}`);
-
-    const playInfo = await OmniBox.getDriveVideoPlayInfo(shareURL, fileId, routeType);
-
-    if (!playInfo || !playInfo.url || !Array.isArray(playInfo.url) || playInfo.url.length === 0) {
-      throw new Error("无法获取播放地址");
-    }
-
-    const urlList = playInfo.url || [];
-
-    let urlsResult = [];
-    for (const item of urlList) {
-      urlsResult.push({
-        name: item.name || "播放",
-        url: item.url,
-      });
-    }
-
-    let header = playInfo.header || {};
-
-    let finalDanmakuList = danmakuList && danmakuList.length > 0 ? danmakuList : playInfo.danmaku || [];
-
-    return {
-      urls: urlsResult,
-      header: header,
-      parse: 0,
-      danmaku: finalDanmakuList};
-  } catch (error) {
-    OmniBox.log("error", `播放接口失败: ${error.message}`);
-    return {
-      urls: [],
-      header: {},
-      danmaku: []};
-  }
-}
-
-async function getDynamicFilters() {
-  return {
-    "1": [
-      {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "喜剧",
-            "value": "喜剧"
-          },
-          {
-            "name": "爱情",
-            "value": "爱情"
-          },
-          {
-            "name": "恐怖",
-            "value": "恐怖"
-          },
-          {
-            "name": "动作",
-            "value": "动作"
-          },
-          {
-            "name": "科幻",
-            "value": "科幻"
-          },
-          {
-            "name": "剧情",
-            "value": "剧情"
-          },
-          {
-            "name": "战争",
-            "value": "战争"
-          },
-          {
-            "name": "警匪",
-            "value": "警匪"
-          },
-          {
-            "name": "犯罪",
-            "value": "犯罪"
-          },
-          {
-            "name": "古装",
-            "value": "古装"
-          },
-          {
-            "name": "奇幻",
-            "value": "奇幻"
-          },
-          {
-            "name": "武侠",
-            "value": "武侠"
-          },
-          {
-            "name": "冒险",
-            "value": "冒险"
-          },
-          {
-            "name": "枪战",
-            "value": "枪战"
-          },
-          {
-            "name": "悬疑",
-            "value": "悬疑"
-          },
-          {
-            "name": "惊悚",
-            "value": "惊悚"
-          },
-          {
-            "name": "青春",
-            "value": "青春"
-          },
-          {
-            "name": "历史",
-            "value": "历史"
-          }
-        ]
-      },
-      {
-        "key": "area",
-        "name": "地区",
-        "init": "",
-        "value": [
-          {
-            "name": "全部地区",
-            "value": ""
-          },
-          {
-            "name": "中国大陆",
-            "value": "中国大陆"
-          },
-          {
-            "name": "中国香港",
-            "value": "中国香港"
-          },
-          {
-            "name": "中国台湾",
-            "value": "中国台湾"
-          },
-          {
-            "name": "美国",
-            "value": "美国"
-          },
-          {
-            "name": "法国",
-            "value": "法国"
-          },
-          {
-            "name": "英国",
-            "value": "英国"
-          },
-          {
-            "name": "日本",
-            "value": "日本"
-          },
-          {
-            "name": "韩国",
-            "value": "韩国"
-          },
-          {
-            "name": "德国",
-            "value": "德国"
-          },
-          {
-            "name": "泰国",
-            "value": "泰国"
-          },
-          {
-            "name": "印度",
-            "value": "印度"
-          },
-          {
-            "name": "其他",
-            "value": "其他"
-          }
-        ]
-      },
-      {
-        "key": "lang",
-        "name": "语言",
-        "init": "",
-        "value": [
-          {
-            "name": "全部语言",
-            "value": ""
-          },
-          {
-            "name": "国语",
-            "value": "国语"
-          },
-          {
-            "name": "英语",
-            "value": "英语"
-          },
-          {
-            "name": "粤语",
-            "value": "粤语"
-          },
-          {
-            "name": "闽南语",
-            "value": "闽南语"
-          },
-          {
-            "name": "韩语",
-            "value": "韩语"
-          },
-          {
-            "name": "日语",
-            "value": "日语"
-          },
-          {
-            "name": "其它",
-            "value": "其它"
-          }
-        ]
-      },
-      {
-        "key": "year",
-        "name": "时间",
-        "init": "",
-        "value": [
-          {
-            "name": "全部时间",
-            "value": ""
-          },
-          {
-            "name": "2026",
-            "value": "2026"
-          },
-          {
-            "name": "2025",
-            "value": "2025"
-          },
-          {
-            "name": "2024",
-            "value": "2024"
-          },
-          {
-            "name": "2023",
-            "value": "2023"
-          },
-          {
-            "name": "2022",
-            "value": "2022"
-          },
-          {
-            "name": "2021",
-            "value": "2021"
-          },
-          {
-            "name": "2020",
-            "value": "2020"
-          },
-          {
-            "name": "2019",
-            "value": "2019"
-          },
-          {
-            "name": "2018",
-            "value": "2018"
-          },
-          {
-            "name": "2017",
-            "value": "2017"
-          },
-          {
-            "name": "2016",
-            "value": "2016"
-          },
-          {
-            "name": "2015",
-            "value": "2015"
-          },
-          {
-            "name": "2014",
-            "value": "2014"
-          },
-          {
-            "name": "2013",
-            "value": "2013"
-          },
-          {
-            "name": "2012",
-            "value": "2012"
-          },
-          {
-            "name": "2011",
-            "value": "2011"
-          },
-          {
-            "name": "2010",
-            "value": "2010"
-          }
-        ]
-      },
-      {
-        "key": "letter",
-        "name": "字母",
-        "init": "",
-        "value": [
-          {
-            "name": "字母查找",
-            "value": ""
-          },
-          {
-            "name": "A",
-            "value": "A"
-          },
-          {
-            "name": "B",
-            "value": "B"
-          },
-          {
-            "name": "C",
-            "value": "C"
-          },
-          {
-            "name": "D",
-            "value": "D"
-          },
-          {
-            "name": "E",
-            "value": "E"
-          },
-          {
-            "name": "F",
-            "value": "F"
-          },
-          {
-            "name": "G",
-            "value": "G"
-          },
-          {
-            "name": "H",
-            "value": "H"
-          },
-          {
-            "name": "I",
-            "value": "I"
-          },
-          {
-            "name": "J",
-            "value": "J"
-          },
-          {
-            "name": "K",
-            "value": "K"
-          },
-          {
-            "name": "L",
-            "value": "L"
-          },
-          {
-            "name": "M",
-            "value": "M"
-          },
-          {
-            "name": "name",
-            "value": "name"
-          },
-          {
-            "name": "O",
-            "value": "O"
-          },
-          {
-            "name": "P",
-            "value": "P"
-          },
-          {
-            "name": "Q",
-            "value": "Q"
-          },
-          {
-            "name": "R",
-            "value": "R"
-          },
-          {
-            "name": "S",
-            "value": "S"
-          },
-          {
-            "name": "T",
-            "value": "T"
-          },
-          {
-            "name": "U",
-            "value": "U"
-          },
-          {
-            "name": "value",
-            "value": "value"
-          },
-          {
-            "name": "W",
-            "value": "W"
-          },
-          {
-            "name": "X",
-            "value": "X"
-          },
-          {
-            "name": "Y",
-            "value": "Y"
-          },
-          {
-            "name": "Z",
-            "value": "Z"
-          },
-          {
-            "name": "0-9",
-            "value": "0-9"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          },
-          {
-            "name": "评分排序",
-            "value": "score"
-          }
-        ]
-      }
-    ],
-    "2": [
-      {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "喜剧",
-            "value": "喜剧"
-          },
-          {
-            "name": "爱情",
-            "value": "爱情"
-          },
-          {
-            "name": "动作",
-            "value": "动作"
-          },
-          {
-            "name": "科幻",
-            "value": "科幻"
-          },
-          {
-            "name": "剧情",
-            "value": "剧情"
-          },
-          {
-            "name": "战争",
-            "value": "战争"
-          },
-          {
-            "name": "警匪",
-            "value": "警匪"
-          },
-          {
-            "name": "犯罪",
-            "value": "犯罪"
-          },
-          {
-            "name": "古装",
-            "value": "古装"
-          },
-          {
-            "name": "奇幻",
-            "value": "奇幻"
-          },
-          {
-            "name": "武侠",
-            "value": "武侠"
-          },
-          {
-            "name": "悬疑",
-            "value": "悬疑"
-          },
-          {
-            "name": "惊悚",
-            "value": "惊悚"
-          },
-          {
-            "name": "经典",
-            "value": "经典"
-          },
-          {
-            "name": "青春",
-            "value": "青春"
-          },
-          {
-            "name": "年代",
-            "value": "年代"
-          },
-          {
-            "name": "历史",
-            "value": "历史"
-          }
-        ]
-      },
-      {
-        "key": "area",
-        "name": "地区",
-        "init": "",
-        "value": [
-          {
-            "name": "全部地区",
-            "value": ""
-          },
-          {
-            "name": "中国大陆",
-            "value": "中国大陆"
-          },
-          {
-            "name": "韩国",
-            "value": "韩国"
-          },
-          {
-            "name": "日本",
-            "value": "日本"
-          },
-          {
-            "name": "美国",
-            "value": "美国"
-          },
-          {
-            "name": "中国香港",
-            "value": "中国香港"
-          },
-          {
-            "name": "中国台湾",
-            "value": "中国台湾"
-          },
-          {
-            "name": "英国",
-            "value": "英国"
-          },
-          {
-            "name": "泰国",
-            "value": "泰国"
-          },
-          {
-            "name": "其他",
-            "value": "其他"
-          }
-        ]
-      },
-      {
-        "key": "year",
-        "name": "时间",
-        "init": "",
-        "value": [
-          {
-            "name": "全部时间",
-            "value": ""
-          },
-          {
-            "name": "2026",
-            "value": "2026"
-          },
-          {
-            "name": "2025",
-            "value": "2025"
-          },
-          {
-            "name": "2024",
-            "value": "2024"
-          },
-          {
-            "name": "2023",
-            "value": "2023"
-          },
-          {
-            "name": "2022",
-            "value": "2022"
-          },
-          {
-            "name": "2021",
-            "value": "2021"
-          },
-          {
-            "name": "2020",
-            "value": "2020"
-          },
-          {
-            "name": "2019",
-            "value": "2019"
-          }
-        ]
-      },
-      {
-        "key": "letter",
-        "name": "字母",
-        "init": "",
-        "value": [
-          {
-            "name": "字母查找",
-            "value": ""
-          },
-          {
-            "name": "A",
-            "value": "A"
-          },
-          {
-            "name": "B",
-            "value": "B"
-          },
-          {
-            "name": "C",
-            "value": "C"
-          },
-          {
-            "name": "D",
-            "value": "D"
-          },
-          {
-            "name": "E",
-            "value": "E"
-          },
-          {
-            "name": "F",
-            "value": "F"
-          },
-          {
-            "name": "G",
-            "value": "G"
-          },
-          {
-            "name": "H",
-            "value": "H"
-          },
-          {
-            "name": "I",
-            "value": "I"
-          },
-          {
-            "name": "J",
-            "value": "J"
-          },
-          {
-            "name": "K",
-            "value": "K"
-          },
-          {
-            "name": "L",
-            "value": "L"
-          },
-          {
-            "name": "M",
-            "value": "M"
-          },
-          {
-            "name": "name",
-            "value": "name"
-          },
-          {
-            "name": "O",
-            "value": "O"
-          },
-          {
-            "name": "P",
-            "value": "P"
-          },
-          {
-            "name": "Q",
-            "value": "Q"
-          },
-          {
-            "name": "R",
-            "value": "R"
-          },
-          {
-            "name": "S",
-            "value": "S"
-          },
-          {
-            "name": "T",
-            "value": "T"
-          },
-          {
-            "name": "U",
-            "value": "U"
-          },
-          {
-            "name": "value",
-            "value": "value"
-          },
-          {
-            "name": "W",
-            "value": "W"
-          },
-          {
-            "name": "X",
-            "value": "X"
-          },
-          {
-            "name": "Y",
-            "value": "Y"
-          },
-          {
-            "name": "Z",
-            "value": "Z"
-          },
-          {
-            "name": "0-9",
-            "value": "0-9"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          },
-          {
-            "name": "评分排序",
-            "value": "score"
-          }
-        ]
-      }
-    ],
-    "4": [
-      {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "情感",
-            "value": "情感"
-          },
-          {
-            "name": "科幻",
-            "value": "科幻"
-          },
-          {
-            "name": "热血",
-            "value": "热血"
-          },
-          {
-            "name": "推理",
-            "value": "推理"
-          },
-          {
-            "name": "搞笑",
-            "value": "搞笑"
-          },
-          {
-            "name": "冒险",
-            "value": "冒险"
-          },
-          {
-            "name": "校园",
-            "value": "校园"
-          },
-          {
-            "name": "动作",
-            "value": "动作"
-          },
-          {
-            "name": "机战",
-            "value": "机战"
-          },
-          {
-            "name": "运动",
-            "value": "运动"
-          },
-          {
-            "name": "少年",
-            "value": "少年"
-          },
-          {
-            "name": "少女",
-            "value": "少女"
-          },
-          {
-            "name": "亲子",
-            "value": "亲子"
-          },
-          {
-            "name": "励志",
-            "value": "励志"
-          }
-        ]
-      },
-      {
-        "key": "area",
-        "name": "地区",
-        "init": "",
-        "value": [
-          {
-            "name": "全部地区",
-            "value": ""
-          },
-          {
-            "name": "中国大陆",
-            "value": "中国大陆"
-          },
-          {
-            "name": "日本",
-            "value": "日本"
-          },
-          {
-            "name": "美国",
-            "value": "美国"
-          },
-          {
-            "name": "其他",
-            "value": "其他"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          }
-        ]
-      }
-    ],
-    "5": [
-      {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "爽文",
-            "value": "爽文"
-          },
-          {
-            "name": "都市",
-            "value": "都市"
-          },
-          {
-            "name": "古装",
-            "value": "古装"
-          },
-          {
-            "name": "穿越",
-            "value": "穿越"
-          },
-          {
-            "name": "逆袭",
-            "value": "逆袭"
-          },
-          {
-            "name": "虐恋",
-            "value": "虐恋"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          }
-        ]
-      }
-    ],
-    "3": [
-      {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "真人秀",
-            "value": "真人秀"
-          },
-          {
-            "name": "选秀",
-            "value": "选秀"
-          },
-          {
-            "name": "情感",
-            "value": "情感"
-          },
-          {
-            "name": "访谈",
-            "value": "访谈"
-          },
-          {
-            "name": "播报",
-            "value": "播报"
-          },
-          {
-            "name": "旅游",
-            "value": "旅游"
-          },
-          {
-            "name": "音乐",
-            "value": "音乐"
-          },
-          {
-            "name": "美食",
-            "value": "美食"
-          }
-        ]
-      },
-      {
-        "key": "area",
-        "name": "地区",
-        "init": "",
-        "value": [
-          {
-            "name": "全部地区",
-            "value": ""
-          },
-          {
-            "name": "中国大陆",
-            "value": "中国大陆"
-          },
-          {
-            "name": "韩国",
-            "value": "韩国"
-          },
-          {
-            "name": "中国台湾",
-            "value": "中国台湾"
-          },
-          {
-            "name": "中国香港",
-            "value": "中国香港"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          }
-        ]
-      }
-    ],
-    "20": [
-      {
-        "key": "class",
-        "name": "剧情",
-        "init": "",
-        "value": [
-          {
-            "name": "全部剧情",
-            "value": ""
-          },
-          {
-            "name": "纪录",
-            "value": "纪录"
-          },
-          {
-            "name": "传记",
-            "value": "传记"
-          },
-          {
-            "name": "历史",
-            "value": "历史"
-          },
-          {
-            "name": "自然",
-            "value": "自然"
-          },
-          {
-            "name": "科学",
-            "value": "科学"
-          }
-        ]
-      },
-      {
-        "key": "letter",
-        "name": "字母",
-        "init": "",
-        "value": [
-          {
-            "name": "字母查找",
-            "value": ""
-          },
-          {
-            "name": "A",
-            "value": "A"
-          },
-          {
-            "name": "B",
-            "value": "B"
-          },
-          {
-            "name": "C",
-            "value": "C"
-          },
-          {
-            "name": "D",
-            "value": "D"
-          },
-          {
-            "name": "E",
-            "value": "E"
-          },
-          {
-            "name": "F",
-            "value": "F"
-          },
-          {
-            "name": "G",
-            "value": "G"
-          },
-          {
-            "name": "H",
-            "value": "H"
-          },
-          {
-            "name": "I",
-            "value": "I"
-          },
-          {
-            "name": "J",
-            "value": "J"
-          },
-          {
-            "name": "K",
-            "value": "K"
-          },
-          {
-            "name": "L",
-            "value": "L"
-          },
-          {
-            "name": "M",
-            "value": "M"
-          },
-          {
-            "name": "name",
-            "value": "name"
-          },
-          {
-            "name": "O",
-            "value": "O"
-          },
-          {
-            "name": "P",
-            "value": "P"
-          },
-          {
-            "name": "Q",
-            "value": "Q"
-          },
-          {
-            "name": "R",
-            "value": "R"
-          },
-          {
-            "name": "S",
-            "value": "S"
-          },
-          {
-            "name": "T",
-            "value": "T"
-          },
-          {
-            "name": "U",
-            "value": "U"
-          },
-          {
-            "name": "value",
-            "value": "value"
-          },
-          {
-            "name": "W",
-            "value": "W"
-          },
-          {
-            "name": "X",
-            "value": "X"
-          },
-          {
-            "name": "Y",
-            "value": "Y"
-          },
-          {
-            "name": "Z",
-            "value": "Z"
-          },
-          {
-            "name": "0-9",
-            "value": "0-9"
-          }
-        ]
-      },
-      {
-        "key": "sort",
-        "name": "排序",
-        "init": "",
-        "value": [
-          {
-            "name": "时间排序",
-            "value": ""
-          },
-          {
-            "name": "人气排序",
-            "value": "hits"
-          }
-        ]
-      }
-    ]
+    return page;
   };
 }
-
-module.exports = {
-  home,
-  category,
-  search,
-  detail,
-  play,
+var requestPage = createSiteRequest(getCache, { "User-Agent": ua });
+function decodePackedHtml(raw) {
+  if (typeof raw !== "string" || raw.length === 0) return raw;
+  const marker = '"<!DOCTYPE html';
+  const start = raw.indexOf(marker);
+  if (start < 0) return raw;
+  let endQuoteIdx = -1;
+  let escaped = false;
+  for (let i = start + 1; i < raw.length; i++) {
+    const ch = raw[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      endQuoteIdx = i;
+      break;
+    }
+  }
+  if (endQuoteIdx < 0) return raw;
+  const jsonStr = raw.slice(start, endQuoteIdx + 1);
+  try {
+    const decoded = JSON.parse(jsonStr);
+    return typeof decoded === "string" && decoded.length > 0 ? decoded : raw;
+  } catch {
+    return raw;
+  }
+}
+async function request(server, path) {
+  const { html } = await requestPage(server, path);
+  return decodePackedHtml(html);
+}
+function parsePagecount($, currentPage) {
+  let pagecount = currentPage;
+  $("#page a").each((_, a) => {
+    const href = $(a).attr("href");
+    const match = href && href.match(/\/page\/(\d+)\.html/i);
+    if (!match) return;
+    const num = parseInt(match[1], 10);
+    if (!Number.isNaN(num)) pagecount = Math.max(pagecount, num);
+  });
+  return pagecount;
+}
+async function home(_inReq, _outResp) {
+  const classes = [
+    { type_id: "1", type_name: "电影" },
+    { type_id: "2", type_name: "剧集" },
+    { type_id: "4", type_name: "动漫" },
+    { type_id: "5", type_name: "短剧" },
+    { type_id: "3", type_name: "综艺" },
+    { type_id: "20", type_name: "纪录" }
+  ];
+  const filterObj = {};
+  filterObj["1"] = [
+    {
+      key: "class",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "喜剧", v: "喜剧" },
+        { n: "爱情", v: "爱情" },
+        { n: "恐怖", v: "恐怖" },
+        { n: "动作", v: "动作" },
+        { n: "科幻", v: "科幻" },
+        { n: "剧情", v: "剧情" },
+        { n: "战争", v: "战争" },
+        { n: "警匪", v: "警匪" },
+        { n: "犯罪", v: "犯罪" },
+        { n: "动画", v: "动画" },
+        { n: "奇幻", v: "奇幻" },
+        { n: "武侠", v: "武侠" },
+        { n: "冒险", v: "冒险" },
+        { n: "枪战", v: "枪战" },
+        { n: "悬疑", v: "悬疑" },
+        { n: "惊悚", v: "惊悚" },
+        { n: "经典", v: "经典" },
+        { n: "青春", v: "青春" },
+        { n: "文艺", v: "文艺" },
+        { n: "微电影", v: "微电影" },
+        { n: "古装", v: "古装" },
+        { n: "历史", v: "历史" },
+        { n: "运动", v: "运动" },
+        { n: "农村", v: "农村" },
+        { n: "儿童", v: "儿童" },
+        { n: "网络电影", v: "网络电影" }
+      ]
+    },
+    {
+      key: "area",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "大陆", v: "大陆" },
+        { n: "香港", v: "香港" },
+        { n: "台湾", v: "台湾" },
+        { n: "美国", v: "美国" },
+        { n: "法国", v: "法国" },
+        { n: "英国", v: "英国" },
+        { n: "日本", v: "日本" },
+        { n: "韩国", v: "韩国" },
+        { n: "德国", v: "德国" },
+        { n: "泰国", v: "泰国" },
+        { n: "印度", v: "印度" },
+        { n: "意大利", v: "意大利" },
+        { n: "西班牙", v: "西班牙" },
+        { n: "加拿大", v: "加拿大" },
+        { n: "其他", v: "其他" }
+      ]
+    },
+    {
+      key: "year",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "2026", v: "2026" },
+        { n: "2025", v: "2025" },
+        { n: "2024", v: "2024" },
+        { n: "2023", v: "2023" },
+        { n: "2022", v: "2022" },
+        { n: "2021", v: "2021" },
+        { n: "2020", v: "2020" },
+        { n: "2019", v: "2019" },
+        { n: "2018", v: "2018" },
+        { n: "2017", v: "2017" },
+        { n: "2016", v: "2016" },
+        { n: "2015", v: "2015" },
+        { n: "2014", v: "2014" },
+        { n: "2013", v: "2013" },
+        { n: "2012", v: "2012" },
+        { n: "2011", v: "2011" },
+        { n: "2010", v: "2010" },
+        { n: "2009", v: "2009" },
+        { n: "2008", v: "2008" },
+        { n: "2007", v: "2007" },
+        { n: "2006", v: "2006" }
+      ]
+    },
+    {
+      key: "by",
+      name: "",
+      init: "time",
+      value: [
+        { n: "时间", v: "time" },
+        { n: "人气", v: "hits" },
+        { n: "评分", v: "score" }
+      ]
+    }
+  ];
+  filterObj["2"] = [
+    {
+      key: "class",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "古装", v: "古装" },
+        { n: "战争", v: "战争" },
+        { n: "青春偶像", v: "青春偶像" },
+        { n: "喜剧", v: "喜剧" },
+        { n: "家庭", v: "家庭" },
+        { n: "犯罪", v: "犯罪" },
+        { n: "动作", v: "动作" },
+        { n: "奇幻", v: "奇幻" },
+        { n: "剧情", v: "剧情" },
+        { n: "历史", v: "历史" },
+        { n: "经典", v: "经典" },
+        { n: "乡村", v: "乡村" },
+        { n: "情景", v: "情景" },
+        { n: "商战", v: "商战" },
+        { n: "网剧", v: "网剧" },
+        { n: "其他", v: "其他" }
+      ]
+    },
+    {
+      key: "area",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "大陆", v: "大陆" },
+        { n: "内地", v: "内地" },
+        { n: "韩国", v: "韩国" },
+        { n: "香港", v: "香港" },
+        { n: "台湾", v: "台湾" },
+        { n: "日本", v: "日本" },
+        { n: "美国", v: "美国" },
+        { n: "泰国", v: "泰国" },
+        { n: "英国", v: "英国" },
+        { n: "新加坡", v: "新加坡" },
+        { n: "其他", v: "其他" }
+      ]
+    },
+    {
+      key: "year",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "2026", v: "2026" },
+        { n: "2025", v: "2025" },
+        { n: "2024", v: "2024" },
+        { n: "2023", v: "2023" },
+        { n: "2022", v: "2022" },
+        { n: "2021", v: "2021" },
+        { n: "2020", v: "2020" },
+        { n: "2019", v: "2019" },
+        { n: "2018", v: "2018" },
+        { n: "2017", v: "2017" },
+        { n: "2016", v: "2016" },
+        { n: "2015", v: "2015" },
+        { n: "2014", v: "2014" },
+        { n: "2013", v: "2013" },
+        { n: "2012", v: "2012" },
+        { n: "2011", v: "2011" },
+        { n: "2010", v: "2010" },
+        { n: "2009", v: "2009" },
+        { n: "2008", v: "2008" },
+        { n: "2007", v: "2007" },
+        { n: "2006", v: "2006" }
+      ]
+    },
+    {
+      key: "by",
+      name: "",
+      init: "time",
+      value: [
+        { n: "时间", v: "time" },
+        { n: "人气", v: "hits" },
+        { n: "评分", v: "score" }
+      ]
+    }
+  ];
+  filterObj["4"] = [
+    {
+      key: "class",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "情感", v: "情感" },
+        { n: "科幻", v: "科幻" },
+        { n: "热血", v: "热血" },
+        { n: "推理", v: "推理" },
+        { n: "搞笑", v: "搞笑" },
+        { n: "冒险", v: "冒险" },
+        { n: "萝莉", v: "萝莉" },
+        { n: "校园", v: "校园" },
+        { n: "动作", v: "动作" },
+        { n: "机战", v: "机战" },
+        { n: "运动", v: "运动" },
+        { n: "战争", v: "战争" },
+        { n: "少年", v: "少年" },
+        { n: "少女", v: "少女" },
+        { n: "社会", v: "社会" },
+        { n: "原创", v: "原创" },
+        { n: "亲子", v: "亲子" },
+        { n: "益智", v: "益智" },
+        { n: "励志", v: "励志" },
+        { n: "其他", v: "其他" }
+      ]
+    },
+    {
+      key: "area",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "国产", v: "国产" },
+        { n: "日本", v: "日本" },
+        { n: "欧美", v: "欧美" },
+        { n: "其他", v: "其他" }
+      ]
+    },
+    {
+      key: "year",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "2026", v: "2026" },
+        { n: "2025", v: "2025" },
+        { n: "2024", v: "2024" },
+        { n: "2023", v: "2023" },
+        { n: "2022", v: "2022" },
+        { n: "2021", v: "2021" },
+        { n: "2020", v: "2020" },
+        { n: "2019", v: "2019" },
+        { n: "2018", v: "2018" },
+        { n: "2017", v: "2017" },
+        { n: "2016", v: "2016" },
+        { n: "2015", v: "2015" },
+        { n: "2014", v: "2014" },
+        { n: "2013", v: "2013" },
+        { n: "2012", v: "2012" },
+        { n: "2011", v: "2011" },
+        { n: "2010", v: "2010" },
+        { n: "2009", v: "2009" },
+        { n: "2008", v: "2008" },
+        { n: "2007", v: "2007" },
+        { n: "2006", v: "2006" }
+      ]
+    },
+    {
+      key: "by",
+      name: "",
+      init: "time",
+      value: [
+        { n: "时间", v: "time" },
+        { n: "人气", v: "hits" },
+        { n: "评分", v: "score" }
+      ]
+    }
+  ];
+  filterObj["5"] = [
+    {
+      key: "year",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "2026", v: "2026" },
+        { n: "2025", v: "2025" },
+        { n: "2024", v: "2024" },
+        { n: "2023", v: "2023" },
+        { n: "2022", v: "2022" },
+        { n: "2021", v: "2021" },
+        { n: "2020", v: "2020" },
+        { n: "2019", v: "2019" },
+        { n: "2018", v: "2018" },
+        { n: "2017", v: "2017" },
+        { n: "2016", v: "2016" },
+        { n: "2015", v: "2015" },
+        { n: "2014", v: "2014" },
+        { n: "2013", v: "2013" },
+        { n: "2012", v: "2012" },
+        { n: "2011", v: "2011" },
+        { n: "2010", v: "2010" },
+        { n: "2009", v: "2009" },
+        { n: "2008", v: "2008" },
+        { n: "2007", v: "2007" },
+        { n: "2006", v: "2006" }
+      ]
+    },
+    {
+      key: "by",
+      name: "",
+      init: "time",
+      value: [
+        { n: "时间", v: "time" },
+        { n: "人气", v: "hits" },
+        { n: "评分", v: "score" }
+      ]
+    }
+  ];
+  filterObj["3"] = [
+    {
+      key: "class",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "选秀", v: "选秀" },
+        { n: "情感", v: "情感" },
+        { n: "访谈", v: "访谈" },
+        { n: "播报", v: "播报" },
+        { n: "旅游", v: "旅游" },
+        { n: "音乐", v: "音乐" },
+        { n: "美食", v: "美食" },
+        { n: "纪实", v: "纪实" },
+        { n: "曲艺", v: "曲艺" },
+        { n: "生活", v: "生活" },
+        { n: "游戏互动", v: "游戏互动" },
+        { n: "财经", v: "财经" },
+        { n: "求职", v: "求职" }
+      ]
+    },
+    {
+      key: "area",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "内地", v: "内地" },
+        { n: "港台", v: "港台" },
+        { n: "日韩", v: "日韩" },
+        { n: "欧美", v: "欧美" }
+      ]
+    },
+    {
+      key: "year",
+      name: "",
+      init: "",
+      value: [
+        { n: "全部", v: "" },
+        { n: "2026", v: "2026" },
+        { n: "2025", v: "2025" },
+        { n: "2024", v: "2024" },
+        { n: "2023", v: "2023" },
+        { n: "2022", v: "2022" },
+        { n: "2021", v: "2021" },
+        { n: "2020", v: "2020" },
+        { n: "2019", v: "2019" },
+        { n: "2018", v: "2018" },
+        { n: "2017", v: "2017" },
+        { n: "2016", v: "2016" },
+        { n: "2015", v: "2015" },
+        { n: "2014", v: "2014" },
+        { n: "2013", v: "2013" },
+        { n: "2012", v: "2012" },
+        { n: "2011", v: "2011" },
+        { n: "2010", v: "2010" },
+        { n: "2009", v: "2009" },
+        { n: "2008", v: "2008" },
+        { n: "2007", v: "2007" },
+        { n: "2006", v: "2006" }
+      ]
+    },
+    {
+      key: "by",
+      name: "",
+      init: "time",
+      value: [
+        { n: "时间", v: "time" },
+        { n: "人气", v: "hits" },
+        { n: "评分", v: "score" }
+      ]
+    }
+  ];
+  filterObj["20"] = [
+    {
+      key: "by",
+      name: "",
+      init: "time",
+      value: [
+        { n: "时间", v: "time" },
+        { n: "人气", v: "hits" },
+        { n: "评分", v: "score" }
+      ]
+    }
+  ];
+  return {
+    class: classes,
+    filters: filterObj
+  };
+}
+async function category(inReq, _outResp) {
+  const tid = inReq.body.id;
+  const pg = inReq.body.page;
+  const extend = inReq.body.filters || {};
+  let page = parseInt(pg, 10);
+  if (!page || page < 1) page = 1;
+  let reqUrl = "/index.php/vod/show";
+  if (extend.area) {
+    reqUrl += `/area/${extend.area}`;
+  }
+  const by = extend.by || extend.sort;
+  if (by) {
+    reqUrl += `/by/${by}`;
+  }
+  if (extend.class) {
+    reqUrl += `/class/${extend.class}`;
+  }
+  reqUrl += `/id/${tid}/page/${page}`;
+  if (extend.year) {
+    reqUrl += `/year/${extend.year}`;
+  }
+  reqUrl += `.html`;
+  const html = await request(inReq.server, reqUrl);
+  const $ = load(html);
+  const videos = $("#main .module-item").map((_, item) => {
+    const href = $(item).find(".module-item-pic a").attr("href");
+    const name = $(item).find(".module-item-pic img").attr("alt");
+    const pic = $(item).find(".module-item-pic img").attr("data-src") || $(item).find(".module-item-pic img").attr("src");
+    const remark = $(item).find(".module-item-text").text().trim();
+    return {
+      vod_id: href,
+      vod_name: name,
+      vod_pic: pic,
+      vod_remarks: remark
+    };
+  }).get().filter((v) => v.vod_id && v.vod_name);
+  const pagecount = parsePagecount($, page);
+  return {
+    page,
+    pagecount,
+    limit: 72,
+    total: 72 * pagecount,
+    list: videos
+  };
+}
+async function detail(inReq, _outResp) {
+  const ids = !Array.isArray(inReq.body.id) ? [inReq.body.id] : inReq.body.id;
+  const videos = [];
+  for (const id of ids) {
+    try {
+      const html = await request(inReq.server, id);
+      const $ = load(html);
+      const vod = {
+        vod_id: id,
+        vod_name: $(".page-title").first().text().trim(),
+        vod_pic: $(".mobile-play .lazyload").first().attr("data-src") || $(".mobile-play img").first().attr("data-src") || $(".mobile-play img").first().attr("src"),
+        vod_remarks: $('.video-info-itemtitle:contains("备注")').next(".video-info-item").first().text().trim() || ""
+      };
+      $(".video-info-itemtitle").each((_, item) => {
+        const key = $(item).text();
+        const value = $(item).next().find("a").map((_2, el) => $(el).text().trim()).get().filter(Boolean).join(", ");
+        if (key.includes("剧情")) {
+          vod.vod_content = $(item).next().find("p").text().trim();
+        } else if (key.includes("导演")) {
+          vod.vod_director = value.trim();
+        } else if (key.includes("主演")) {
+          vod.vod_actor = value.trim();
+        }
+      });
+      const shareUrls = $(".module-row-info p").map((_, p) => $(p).text().trim()).get().filter(Boolean);
+      const mainTypes = $(".video-info-aux a").map(
+        (_, a) => String($(a).attr("href") || "").match(/\/vod\/type\/id\/(\d+)\.html(?:[?#]|$)/)?.[1]
+      ).get();
+      const isMovie = mainTypes.length === 1 && mainTypes[0] === "1";
+      const vodFromUrl = await panDetail(shareUrls, inReq, {
+        mediaType: isMovie ? "movie" : "unknown",
+        title: vod.vod_name
+      });
+      if (vodFromUrl) {
+        vod.vod_play_from = vodFromUrl.froms;
+        vod.vod_play_url = vodFromUrl.urls;
+        vod.vod_links = vodFromUrl.links;
+      }
+      videos.push(vod);
+    } catch (e) {
+      console.error("duoduo detail fetch failed", id, e);
+    }
+  }
+  return {
+    list: videos
+  };
+}
+async function search(inReq, _outResp) {
+  const pg = inReq.body.page;
+  const wd = inReq.body.wd;
+  let page = parseInt(pg, 10);
+  if (!page || page < 1) page = 1;
+  const wdEnc = encodeURIComponent(wd || "");
+  const candidateUrls = [
+    `/index.php/vod/search/page/${page}/wd/${wdEnc}.html`,
+    `/index.php/vod/search/wd/${wdEnc}.html`,
+    `/index.php/vod/search.html?wd=${wdEnc}&page=${page}`
+  ];
+  for (const reqUrl of candidateUrls) {
+    try {
+      const html = await request(inReq.server, reqUrl);
+      const $ = load(html);
+      const videos = $(".module-search-item").map((_, div) => {
+        const serial = $(div).find(".video-serial");
+        const img = $(div).find(".module-item-pic > img");
+        return {
+          vod_id: serial.attr("href"),
+          vod_name: serial.attr("title"),
+          vod_pic: img.attr("data-src") || img.attr("src"),
+          vod_remarks: serial.text()
+        };
+      }).get().filter((v) => v.vod_id && v.vod_name);
+      if (videos.length > 0) {
+        return {
+          page,
+          pagecount: videos.length < 10 ? page : page + 1,
+          list: videos
+        };
+      }
+    } catch (e) {
+    }
+  }
+  return {
+    page,
+    pagecount: page,
+    list: []
+  };
+}
+var duoduo_default = {
+  meta: {
+    key: "duoduo",
+    name: "多多",
+    type: 3
+  },
+  api: async (fastify) => {
+    fastify.post("/init", init);
+    fastify.post("/home", home);
+    fastify.post("/category", category);
+    fastify.post("/detail", detail);
+    fastify.post("/play", play);
+    fastify.post("/search", search);
+    fastify.get("/proxy/:site/:what/:flag/:shareId/:fileId/:end", proxy);
+  },
+  check: getCache
 };
+module.exports = duoduo_default;
+  return module.exports;
+})();
 
-const runner = require("spider_runner");
+module.exports = __wrapSite(__site);
 runner.run(module.exports);
